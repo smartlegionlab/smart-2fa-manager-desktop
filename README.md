@@ -1,4 +1,4 @@
-# Smart 2FA Manager (Desktop)
+# Smart 2FA Manager (Desktop) <sup>v1.3.0</sup>
 
 **Offline, independent TOTP 2FA manager for Linux with graphical interface.**
 
