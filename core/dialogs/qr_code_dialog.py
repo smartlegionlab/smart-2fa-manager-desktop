@@ -8,7 +8,7 @@ import subprocess
 from typing import Optional
 
 from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QFont
+from PyQt5.QtGui import QFont, QImage, QPixmap
 from PyQt5.QtWidgets import (
     QApplication,
     QDialog,
@@ -27,18 +27,20 @@ def build_uri(service: str, secret: str) -> str:
     return f"otpauth://totp/{service}?secret={secret}&issuer=Smart2FA"
 
 
-def render_qr(text: str) -> Optional[str]:
+def render_qr(text: str) -> Optional[QImage]:
     try:
         result = subprocess.run(
-            ["qrencode", "-t", "utf8", text],
+            ["qrencode", "-t", "PNG", "-s", "8", "-m", "2", "-o", "-", text],
             capture_output=True,
-            text=True,
         )
     except FileNotFoundError:
         return None
     if result.returncode != 0 or not result.stdout:
         return None
-    return result.stdout
+    image = QImage()
+    if not image.loadFromData(result.stdout, "PNG"):
+        return None
+    return image
 
 
 class QRCodeDialog(QDialog):
@@ -58,17 +60,13 @@ class QRCodeDialog(QDialog):
         title.setWordWrap(True)
         layout.addWidget(title)
 
-        qr_text = render_qr(self._uri)
-        if qr_text:
-            qr_label = QLabel(qr_text)
-            qr_label.setFont(QFont("DejaVu Sans Mono", 8))
+        qr_image = render_qr(self._uri)
+        if qr_image is not None:
+            qr_label = QLabel()
             qr_label.setAlignment(Qt.AlignCenter)
-            qr_label.setStyleSheet(
-                f"QLabel {{ background-color: {ThemeManager.colors()['fg_light']};"
-                f" color: {ThemeManager.colors()['bg_dark']}; padding: 10px;"
-                f" border-radius: 6px; }}"
-            )
-            layout.addWidget(qr_label)
+            qr_label.setPixmap(QPixmap.fromImage(qr_image))
+            qr_label.setStyleSheet("QLabel { background-color: #ffffff; padding: 8px; }")
+            layout.addWidget(qr_label, 0, Qt.AlignHCenter)
         else:
             missing = QLabel(
                 "qrencode is not installed, the URI below can be copied manually."
