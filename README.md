@@ -19,7 +19,7 @@ Software provided "AS IS" without warranty. You assume all risks. See
 
 ## Interface
 
-![Main Interface](https://github.com/smartlegionlab/smart-2fa-manager-desktop/raw/master/data/images/logo.png)
+![Main Interface](https://github.com/smartlegionlab/smart-2fa-manager-desktop/raw/master/data/images/logo.png?v=1.3.0)
 
 ## Architecture
 
