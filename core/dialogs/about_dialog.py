@@ -129,6 +129,9 @@ virtual environment under `~/.local/share/smart-2fa-manager/venv`.
 - `Edit` opens the same dialog as `Add service`. The name field is editable, so a
   service can be renamed without losing its secret. A name that already belongs
   to another service is rejected.
+- Names follow one rule everywhere: lower case with underscores instead of
+  spaces. The desktop, bash, Python CLI and Android clients share it, so a
+  renamed service stays portable.
 - Names are normalized to lower case with underscores instead of spaces, the
   same rule as the other clients of the ecosystem.
 - `Refresh now` regenerates every code immediately; it is not required, because
