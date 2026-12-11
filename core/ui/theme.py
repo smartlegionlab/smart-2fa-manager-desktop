@@ -57,6 +57,7 @@ class ModernStyle:
         "accent_green": "#1f8b4c",
         "accent_purple": "#7a4fd0",
         "accent_yellow": "#a97a12",
+        "success": "#1f8b4c",
     }
 
     DARK: Dict[str, str] = {
@@ -76,6 +77,7 @@ class ModernStyle:
         "accent_green": ACCENT_GREEN,
         "accent_purple": ACCENT_PURPLE,
         "accent_yellow": ACCENT_YELLOW,
+        "success": SUCCESS,
     }
 
     @classmethod

@@ -1,111 +1,100 @@
 # ==============================================================
 # Smart 2FA Manager (Gui)
 # https://github.com/smartlegionlab/smart-2fa-manager-desktop
-# Copyright (©) 2026, Alexander Suvorov. All rights reserved.
+# Copyright (c) 2026, Alexander Suvorov. All rights reserved.
 # License: BSD 3-Clause
 # ==============================================================
 from pathlib import Path
+from typing import Optional, Tuple
+
 from PyQt5.QtWidgets import (
     QDialog,
-    QVBoxLayout,
-    QHBoxLayout,
+    QFileDialog,
+    QGridLayout,
+    QGroupBox,
     QLabel,
     QLineEdit,
-    QPushButton,
-    QFileDialog,
     QMessageBox,
-    QGroupBox,
+    QVBoxLayout,
 )
+
+from core.managers.totp_manager import BACKUP_DIR
+from core.ui.widgets import make_button, make_muted_label
 
 
 class BackupRestoreDialog(QDialog):
-    def __init__(self, parent=None):
+
+    def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Smart 2FA Manager - Restore from Backup")
-        self.setMinimumWidth(450)
+        self.setWindowTitle("Restore from Backup")
+        self.setMinimumWidth(520)
+        self._backup_file: Optional[str] = None
 
         layout = QVBoxLayout(self)
-        layout.setSpacing(10)
+        layout.setSpacing(12)
 
-        info = QLabel("Restore encrypted backup to a new storage.")
+        info = QLabel(
+            "The selected backup is decrypted with the password typed below and "
+            "written over the current secret store. The store keeps the backup "
+            "content and the new password."
+        )
         info.setWordWrap(True)
         layout.addWidget(info)
 
-        group1 = QGroupBox("Backup File")
-        group1_layout = QHBoxLayout()
+        file_group = QGroupBox("Backup file")
+        file_layout = QGridLayout(file_group)
+        file_layout.setSpacing(8)
+        self.file_label = make_muted_label("No file selected")
+        file_layout.addWidget(self.file_label, 0, 0)
+        browse = make_button("Browse", "default", self, 110)
+        browse.clicked.connect(self.browse_file)
+        file_layout.addWidget(browse, 0, 1)
+        layout.addWidget(file_group)
 
-        self.file_label = QLabel("No file selected")
-        self.file_label.setStyleSheet("color: #888;")
-        group1_layout.addWidget(self.file_label)
-
-        browse_btn = QPushButton("Browse...")
-        browse_btn.clicked.connect(self.browse_file)
-        group1_layout.addWidget(browse_btn)
-
-        group1.setLayout(group1_layout)
-        layout.addWidget(group1)
-
-        group2 = QGroupBox("New Password")
-        group2_layout = QVBoxLayout()
-
+        password_group = QGroupBox("Password of the backup")
+        password_layout = QVBoxLayout(password_group)
         self.new_password = QLineEdit()
         self.new_password.setEchoMode(QLineEdit.Password)
-        self.new_password.setPlaceholderText("New master password")
-        group2_layout.addWidget(self.new_password)
+        self.new_password.setPlaceholderText("Password of the selected backup")
+        password_layout.addWidget(self.new_password)
+        layout.addWidget(password_group)
 
-        self.confirm_password = QLineEdit()
-        self.confirm_password.setEchoMode(QLineEdit.Password)
-        self.confirm_password.setPlaceholderText("Confirm new password")
-        group2_layout.addWidget(self.confirm_password)
-
-        group2.setLayout(group2_layout)
-        layout.addWidget(group2)
-
-        warning = QLabel("⚠️ This will overwrite your existing storage!")
-        warning.setStyleSheet("color: #ff9800;")
+        warning = QLabel("The current secret store is replaced after a successful decrypt.")
+        warning.setObjectName("warning")
+        warning.setWordWrap(True)
         layout.addWidget(warning)
 
-        btn_layout = QHBoxLayout()
-        btn_cancel = QPushButton("Cancel")
-        btn_cancel.clicked.connect(self.reject)
-        btn_ok = QPushButton("Restore")
-        btn_ok.setDefault(True)
-        btn_ok.clicked.connect(self.check_and_accept)
+        buttons = QGridLayout()
+        buttons.setSpacing(8)
+        cancel = make_button("Cancel", "default", self, 110)
+        cancel.clicked.connect(self.reject)
+        restore = make_button("Restore", "danger", self, 110)
+        restore.setDefault(True)
+        restore.clicked.connect(self.check_and_accept)
+        buttons.addWidget(cancel, 0, 0)
+        buttons.addWidget(restore, 0, 1)
+        layout.addLayout(buttons)
 
-        btn_layout.addWidget(btn_cancel)
-        btn_layout.addWidget(btn_ok)
-        layout.addLayout(btn_layout)
-
-        self.backup_file = None
-
-    def browse_file(self):
+    def browse_file(self) -> None:
+        start = str(BACKUP_DIR) if BACKUP_DIR.exists() else str(Path.home())
         file_path, _ = QFileDialog.getOpenFileName(
-            self, "Select Backup File",
-            str(Path.home() / ".2fa" / "backups"),
-            "GPG Files (*.gpg);;All Files (*)"
+            self,
+            "Select Backup File",
+            start,
+            "GPG files (*.gpg);;All files (*)",
         )
         if file_path:
-            self.backup_file = file_path
+            self._backup_file = file_path
             self.file_label.setText(file_path)
-            self.file_label.setStyleSheet("color: #2a82da;")
 
-    def check_and_accept(self):
-        if not self.backup_file:
-            QMessageBox.warning(self, "Error", "Please select a backup file!")
+    def check_and_accept(self) -> None:
+        if not self._backup_file:
+            QMessageBox.warning(self, "Backup", "Select a backup file first.")
             return
-
-        new_pass = self.new_password.text()
-        confirm = self.confirm_password.text()
-
-        if not new_pass:
-            QMessageBox.warning(self, "Error", "Password cannot be empty!")
+        if not self.new_password.text():
+            QMessageBox.warning(self, "Password", "Enter the backup password.")
             return
-
-        if new_pass != confirm:
-            QMessageBox.warning(self, "Error", "Passwords do not match!")
-            return
-
         self.accept()
 
-    def get_values(self):
-        return self.backup_file, self.new_password.text()
+    def get_values(self) -> Tuple[Optional[str], str]:
+        return self._backup_file, self.new_password.text()

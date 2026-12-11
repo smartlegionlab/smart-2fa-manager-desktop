@@ -46,6 +46,7 @@ def button_style(variant: str = "default", colors: Optional[Dict[str, str]] = No
             padding: 6px 12px;
             border: none;
             border-radius: 4px;
+            min-height: 16px;
         }}
         QPushButton:hover {{ background-color: {hover}; }}
         QPushButton:pressed {{ background-color: {c['pressed']}; }}

@@ -1,122 +1,114 @@
 # ==============================================================
 # Smart 2FA Manager (Gui)
 # https://github.com/smartlegionlab/smart-2fa-manager-desktop
-# Copyright (©) 2026, Alexander Suvorov. All rights reserved.
+# Copyright (c) 2026, Alexander Suvorov. All rights reserved.
 # License: BSD 3-Clause
 # ==============================================================
-from PyQt5.QtWidgets import (
-    QDialog,
-    QVBoxLayout,
-    QHBoxLayout,
-    QLabel,
-    QLineEdit,
-    QPushButton,
-    QMessageBox,
-    QGroupBox,
-    QApplication
-)
+import subprocess
+from typing import Optional
+
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QFont
+from PyQt5.QtWidgets import (
+    QApplication,
+    QDialog,
+    QGridLayout,
+    QGroupBox,
+    QLabel,
+    QLineEdit,
+    QVBoxLayout,
+)
+
+from core.ui.theme import ModernStyle, ThemeManager
+from core.ui.widgets import make_button
+
+
+def build_uri(service: str, secret: str) -> str:
+    return f"otpauth://totp/{service}?secret={secret}&issuer=Smart2FA"
+
+
+def render_qr(text: str) -> Optional[str]:
+    try:
+        result = subprocess.run(
+            ["qrencode", "-t", "utf8", text],
+            capture_output=True,
+            text=True,
+        )
+    except FileNotFoundError:
+        return None
+    if result.returncode != 0 or not result.stdout:
+        return None
+    return result.stdout
 
 
 class QRCodeDialog(QDialog):
-    def __init__(self, parent=None, service="", secret=""):
+
+    def __init__(self, parent=None, service: str = "", secret: str = "") -> None:
         super().__init__(parent)
-        self.setWindowTitle(f"Smart 2FA Manager - QR Code: {service}")
-        self.setMinimumWidth(400)
-        self.setMinimumHeight(450)
+        self.setWindowTitle(f"QR Code - {service}")
+        self.setMinimumWidth(460)
+        self._service = service
+        self._secret = secret
+        self._uri = build_uri(service, secret)
 
         layout = QVBoxLayout(self)
-        layout.setSpacing(15)
+        layout.setSpacing(12)
 
-        title = QLabel(f"Scan QR code for: {service}")
-        title_font = QFont()
-        title_font.setBold(True)
-        title.setFont(title_font)
-        title.setAlignment(Qt.AlignCenter)
+        title = QLabel(f"Import into an authenticator: {service}")
+        title.setWordWrap(True)
         layout.addWidget(title)
 
-        uri = f"otpauth://totp/{service}?secret={secret}&issuer=Smart2FA"
-
-        try:
-            import subprocess
-            result = subprocess.run(
-                ['qrencode', '-t', 'utf8', uri],
-                capture_output=True, text=True
+        qr_text = render_qr(self._uri)
+        if qr_text:
+            qr_label = QLabel(qr_text)
+            qr_label.setFont(QFont("DejaVu Sans Mono", 8))
+            qr_label.setAlignment(Qt.AlignCenter)
+            qr_label.setStyleSheet(
+                f"QLabel {{ background-color: {ThemeManager.colors()['fg_light']};"
+                f" color: {ThemeManager.colors()['bg_dark']}; padding: 10px;"
+                f" border-radius: 6px; }}"
             )
-            if result.returncode == 0 and result.stdout:
-                qr_label = QLabel(result.stdout)
-                qr_label.setFont(QFont("Monospace", 10))
-                qr_label.setAlignment(Qt.AlignCenter)
-                layout.addWidget(qr_label)
-            else:
-                raise Exception("qrencode failed")
-        except:
-            uri_label = QLabel(
-                f"<b>QR code generator not available.</b><br><br>"
-                f"Manual URI:<br>"
-                f"<code>{uri}</code><br><br>"
-                f"Install qrencode:<br>"
-                f"<i>sudo apt install qrencode</i>"
+            layout.addWidget(qr_label)
+        else:
+            missing = QLabel(
+                "qrencode is not installed, the URI below can be copied manually."
             )
-            uri_label.setWordWrap(True)
-            uri_label.setAlignment(Qt.AlignCenter)
-            uri_label.setStyleSheet("color: #888;")
-            layout.addWidget(uri_label)
+            missing.setObjectName("warning")
+            missing.setWordWrap(True)
+            layout.addWidget(missing)
 
-        secret_group = QGroupBox("TOTP Secret Key")
-        secret_layout = QVBoxLayout()
-
+        secret_group = QGroupBox("TOTP secret")
+        secret_layout = QVBoxLayout(secret_group)
         self.secret_display = QLineEdit(secret)
         self.secret_display.setReadOnly(True)
-        self.secret_display.setFont(QFont("Monospace", 10))
-        self.secret_display.setStyleSheet("background-color: #2a2a2a; color: #2a82da;")
+        self.secret_display.setFont(QFont("DejaVu Sans Mono", 10))
         secret_layout.addWidget(self.secret_display)
-
-        secret_group.setLayout(secret_layout)
         layout.addWidget(secret_group)
 
-        btn_layout = QHBoxLayout()
+        uri_group = QGroupBox("otpauth URI")
+        uri_layout = QVBoxLayout(uri_group)
+        self.uri_display = QLineEdit(self._uri)
+        self.uri_display.setReadOnly(True)
+        self.uri_display.setFont(QFont("DejaVu Sans Mono", 9))
+        uri_layout.addWidget(self.uri_display)
+        layout.addWidget(uri_group)
 
-        copy_secret_btn = QPushButton("📋 Copy Secret Key")
-        copy_secret_btn.clicked.connect(lambda: self.copy_secret(secret))
+        buttons = QGridLayout()
+        buttons.setSpacing(8)
+        copy_secret = make_button("Copy secret", "default", self, 120)
+        copy_secret.clicked.connect(self.copy_secret)
+        copy_uri = make_button("Copy URI", "default", self, 110)
+        copy_uri.clicked.connect(self.copy_uri)
+        close = make_button("Close", "primary", self, 110)
+        close.setDefault(True)
+        close.clicked.connect(self.accept)
+        buttons.addWidget(copy_secret, 0, 0)
+        buttons.addWidget(copy_uri, 0, 1)
+        buttons.addWidget(close, 0, 2)
+        layout.addLayout(buttons)
 
-        copy_uri_btn = QPushButton("🔗 Copy URI")
-        copy_uri_btn.clicked.connect(lambda: self.copy_uri(uri))
+    def copy_secret(self) -> None:
+        QApplication.clipboard().setText(self._secret)
 
-        btn_close = QPushButton("Close")
-        btn_close.clicked.connect(self.accept)
-
-        btn_layout.addWidget(copy_secret_btn)
-        btn_layout.addWidget(copy_uri_btn)
-        btn_layout.addWidget(btn_close)
-        layout.addLayout(btn_layout)
-
-        self.secret = secret
-        self.uri = uri
-
-    def copy_secret(self, secret):
-        clipboard = QApplication.clipboard()
-        clipboard.setText(secret)
-
-        msg = QMessageBox(self)
-        msg.setIcon(QMessageBox.Information)
-        msg.setWindowTitle("Copied")
-        msg.setText("TOTP secret key copied to clipboard!")
-        msg.setStandardButtons(QMessageBox.Ok)
-        msg.show()
-        from PyQt5.QtCore import QTimer
-        QTimer.singleShot(1000, msg.accept)
-
-    def copy_uri(self, uri):
-        clipboard = QApplication.clipboard()
-        clipboard.setText(uri)
-
-        msg = QMessageBox(self)
-        msg.setIcon(QMessageBox.Information)
-        msg.setWindowTitle("Copied")
-        msg.setText("OTP URI copied to clipboard!")
-        msg.setStandardButtons(QMessageBox.Ok)
-        msg.show()
-        from PyQt5.QtCore import QTimer
-        QTimer.singleShot(1000, msg.accept)
+    def copy_uri(self) -> None:
+        QApplication.clipboard().setText(self._uri)

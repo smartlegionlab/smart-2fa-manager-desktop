@@ -1,68 +1,107 @@
 # ==============================================================
 # Smart 2FA Manager (Gui)
 # https://github.com/smartlegionlab/smart-2fa-manager-desktop
-# Copyright (©) 2026, Alexander Suvorov. All rights reserved.
+# Copyright (c) 2026, Alexander Suvorov. All rights reserved.
 # License: BSD 3-Clause
 # ==============================================================
+import re
+from typing import Optional, Tuple
+
 from PyQt5.QtWidgets import (
     QDialog,
-    QVBoxLayout,
-    QHBoxLayout,
+    QGridLayout,
+    QGroupBox,
     QLabel,
     QLineEdit,
-    QPushButton,
-    QGroupBox,
-    QGridLayout,
+    QMessageBox,
+    QVBoxLayout,
 )
+
+from core.ui.widgets import make_button
+
+OTPAUTH_PATTERN = re.compile(r"^otpauth://totp/([^?]+)\?.*?secret=([A-Za-z2-7]+)", re.IGNORECASE)
+BASE32_PATTERN = re.compile(r"^[A-Z2-7]+$")
+
+
+def normalize_service(value: str) -> str:
+    return re.sub(r"\s+", "_", value.strip()).lower()
+
+
+def normalize_secret(value: str) -> str:
+    return "".join(value.split()).upper()
 
 
 class AddServiceDialog(QDialog):
-    def __init__(self, parent=None):
+
+    def __init__(self, parent=None, service: str = "", secret: str = "",
+                 title: str = "Add Service") -> None:
         super().__init__(parent)
-        self.setWindowTitle("Smart 2FA Manager - Add Service")
-        self.setMinimumWidth(400)
+        self.setWindowTitle(title)
+        self.setMinimumWidth(480)
+        self._locked_service = bool(service)
 
         layout = QVBoxLayout(self)
-        layout.setSpacing(10)
+        layout.setSpacing(12)
 
-        group1 = QGroupBox("Service Information")
-        group1_layout = QGridLayout()
+        group = QGroupBox("Service")
+        grid = QGridLayout(group)
+        grid.setSpacing(8)
 
-        group1_layout.addWidget(QLabel("Service Name:"), 0, 0)
-        self.service_input = QLineEdit()
-        self.service_input.setPlaceholderText("e.g., github, google, aws")
-        group1_layout.addWidget(self.service_input, 0, 1)
+        grid.addWidget(QLabel("Name"), 0, 0)
+        self.service_input = QLineEdit(service)
+        self.service_input.setPlaceholderText("github, google, aws")
+        self.service_input.setReadOnly(self._locked_service)
+        grid.addWidget(self.service_input, 0, 1)
 
-        group1.setLayout(group1_layout)
-        layout.addWidget(group1)
+        grid.addWidget(QLabel("Secret"), 1, 0)
+        self.secret_input = QLineEdit(secret)
+        self.secret_input.setPlaceholderText("Base32 secret or otpauth:// URI")
+        grid.addWidget(self.secret_input, 1, 1)
 
-        group2 = QGroupBox("TOTP Secret")
-        group2_layout = QVBoxLayout()
+        layout.addWidget(group)
 
-        self.secret_input = QLineEdit()
-        self.secret_input.setPlaceholderText("Enter secret key (base32)")
-        group2_layout.addWidget(self.secret_input)
+        hint = QLabel(
+            "The secret is case insensitive and spaces are removed. A full "
+            "otpauth:// URI can be pasted into the secret field."
+        )
+        hint.setObjectName("muted")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
 
-        note = QLabel("Secret is case-insensitive and spaces will be removed.")
-        note.setStyleSheet("color: #888; font-size: 10px;")
-        group2_layout.addWidget(note)
+        buttons = QGridLayout()
+        buttons.setSpacing(8)
+        cancel = make_button("Cancel", "default", self, 110)
+        cancel.clicked.connect(self.reject)
+        confirm = make_button("Save", "primary", self, 110)
+        confirm.setDefault(True)
+        confirm.clicked.connect(self.check_and_accept)
+        buttons.addWidget(cancel, 0, 0)
+        buttons.addWidget(confirm, 0, 1)
+        layout.addLayout(buttons)
 
-        group2.setLayout(group2_layout)
-        layout.addWidget(group2)
+    def check_and_accept(self) -> None:
+        service, secret = self.read_values()
+        if not service:
+            QMessageBox.warning(self, "Service", "The service name cannot be empty.")
+            return
+        if len(secret) < 8 or not BASE32_PATTERN.match(secret):
+            QMessageBox.warning(
+                self,
+                "Secret",
+                "The secret must be a base32 string of at least 8 characters "
+                "(letters A-Z and digits 2-7).",
+            )
+            return
+        self.accept()
 
-        btn_layout = QHBoxLayout()
-        btn_cancel = QPushButton("Cancel")
-        btn_cancel.clicked.connect(self.reject)
-        btn_ok = QPushButton("Add")
-        btn_ok.setDefault(True)
-        btn_ok.setStyleSheet("background-color: #2a82da;")
-        btn_ok.clicked.connect(self.accept)
+    def read_values(self) -> Tuple[str, str]:
+        raw_secret = normalize_secret(self.secret_input.text())
+        service = normalize_service(self.service_input.text())
+        match = OTPAUTH_PATTERN.match(normalize_secret(self.secret_input.text()))
+        if match:
+            service = normalize_service(service or match.group(1))
+            raw_secret = match.group(2).upper()
+        return service, raw_secret
 
-        btn_layout.addWidget(btn_cancel)
-        btn_layout.addWidget(btn_ok)
-        layout.addLayout(btn_layout)
-
-    def get_values(self):
-        service = self.service_input.text().strip().lower().replace(' ', '_')
-        secret = ''.join(self.secret_input.text().split()).upper()
-        return service, secret
+    def get_values(self) -> Tuple[str, str]:
+        return self.read_values()

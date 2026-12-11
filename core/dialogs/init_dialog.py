@@ -1,79 +1,84 @@
 # ==============================================================
 # Smart 2FA Manager (Gui)
 # https://github.com/smartlegionlab/smart-2fa-manager-desktop
-# Copyright (©) 2026, Alexander Suvorov. All rights reserved.
+# Copyright (c) 2026, Alexander Suvorov. All rights reserved.
 # License: BSD 3-Clause
 # ==============================================================
 from PyQt5.QtWidgets import (
     QDialog,
-    QVBoxLayout,
-    QHBoxLayout,
+    QGridLayout,
+    QGroupBox,
     QLabel,
     QLineEdit,
-    QPushButton,
     QMessageBox,
-    QGroupBox,
+    QVBoxLayout,
 )
+
+from core.ui.widgets import make_button, make_muted_label
 
 
 class InitDialog(QDialog):
+
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Smart 2FA Manager - Initialize Storage")
-        self.setMinimumWidth(350)
+        self.setWindowTitle("Initialize Storage")
+        self.setMinimumWidth(420)
 
         layout = QVBoxLayout(self)
-        layout.setSpacing(10)
+        layout.setSpacing(12)
 
-        info = QLabel("Create a new encrypted storage for your TOTP secrets.")
+        info = QLabel(
+            "Create the encrypted secret store for this account. The master "
+            "password encrypts the file with GPG and is not saved anywhere."
+        )
         info.setWordWrap(True)
         layout.addWidget(info)
 
-        group = QGroupBox("Set Master Password")
-        group_layout = QVBoxLayout()
+        group = QGroupBox("Master password")
+        grid = QGridLayout(group)
+        grid.setSpacing(8)
 
+        grid.addWidget(QLabel("Password"), 0, 0)
         self.password_input = QLineEdit()
         self.password_input.setEchoMode(QLineEdit.Password)
-        self.password_input.setPlaceholderText("Enter password")
-        group_layout.addWidget(self.password_input)
+        self.password_input.setPlaceholderText("At least 8 characters")
+        grid.addWidget(self.password_input, 0, 1)
 
+        grid.addWidget(QLabel("Repeat"), 1, 0)
         self.confirm_input = QLineEdit()
         self.confirm_input.setEchoMode(QLineEdit.Password)
-        self.confirm_input.setPlaceholderText("Confirm password")
-        group_layout.addWidget(self.confirm_input)
+        self.confirm_input.setPlaceholderText("Repeat the password")
+        grid.addWidget(self.confirm_input, 1, 1)
 
-        group.setLayout(group_layout)
         layout.addWidget(group)
 
-        warning = QLabel("⚠️ WARNING: If you lose this password, your secrets are lost forever!")
-        warning.setStyleSheet("color: #ff9800;")
+        warning = QLabel(
+            "A lost master password cannot be recovered. Keep an encrypted backup."
+        )
+        warning.setObjectName("warning")
         warning.setWordWrap(True)
         layout.addWidget(warning)
 
-        btn_layout = QHBoxLayout()
-        btn_cancel = QPushButton("Cancel")
-        btn_cancel.clicked.connect(self.reject)
-        btn_ok = QPushButton("Create")
-        btn_ok.setDefault(True)
-        btn_ok.clicked.connect(self.check_and_accept)
+        buttons = QGridLayout()
+        buttons.setSpacing(8)
+        cancel = make_button("Cancel", "default", self, 110)
+        cancel.clicked.connect(self.reject)
+        confirm = make_button("Create", "primary", self, 110)
+        confirm.setDefault(True)
+        confirm.clicked.connect(self.check_and_accept)
+        buttons.addWidget(cancel, 0, 0)
+        buttons.addWidget(confirm, 0, 1)
+        layout.addLayout(buttons)
 
-        btn_layout.addWidget(btn_cancel)
-        btn_layout.addWidget(btn_ok)
-        layout.addLayout(btn_layout)
-
-    def check_and_accept(self):
+    def check_and_accept(self) -> None:
         password = self.password_input.text()
-        confirm = self.confirm_input.text()
-
-        if not password:
-            QMessageBox.warning(self, "Error", "Password cannot be empty!")
+        if len(password) < 8:
+            QMessageBox.warning(self, "Password", "Use at least 8 characters.")
             return
-
-        if password != confirm:
-            QMessageBox.warning(self, "Error", "Passwords do not match!")
+        if password != self.confirm_input.text():
+            QMessageBox.warning(self, "Password", "The passwords do not match.")
             return
-
         self.accept()
 
-    def get_password(self):
+    def get_password(self) -> str:
         return self.password_input.text()

@@ -1,693 +1,658 @@
 # ==============================================================
 # Smart 2FA Manager (Gui)
 # https://github.com/smartlegionlab/smart-2fa-manager-desktop
-# Copyright (©) 2026, Alexander Suvorov. All rights reserved.
+# Copyright (c) 2026, Alexander Suvorov. All rights reserved.
 # License: BSD 3-Clause
 # ==============================================================
-import os
-import sys
 import time
 from pathlib import Path
+from typing import Dict, Optional
+
+from PyQt5.QtCore import QTimer, pyqtSignal
 from PyQt5.QtWidgets import (
-    QMainWindow,
-    QWidget,
-    QVBoxLayout,
+    QAction,
+    QApplication,
+    QDialog,
+    QFrame,
+    QGridLayout,
     QHBoxLayout,
-    QPushButton,
+    QLabel,
+    QMainWindow,
+    QMessageBox,
+    QProgressBar,
     QTableWidget,
     QTableWidgetItem,
     QHeaderView,
-    QMessageBox,
-    QLabel,
-    QStatusBar,
-    QAction,
-    QDialog,
-    QFrame,
-    QDesktopWidget,
-    QApplication
+    QVBoxLayout,
+    QWidget,
 )
-from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtGui import QFont, QIcon
+from PyQt5.QtCore import Qt
+from PyQt5.QtGui import QColor, QFont
 
-from core.dialogs.about_dialog import AboutDialog
+from core import __version__
+from core.dialogs.about_dialog import about_dialog, help_dialog
 from core.dialogs.add_service_dialog import AddServiceDialog
+from core.dialogs.backup_dialog import BackupDialog
 from core.dialogs.backup_restore_dialog import BackupRestoreDialog
+from core.dialogs.desktop_entry_dialog import DesktopEntryDialog
 from core.dialogs.get_code_dialog import GetCodeDialog
 from core.dialogs.init_dialog import InitDialog
+from core.dialogs.qr_code_dialog import QRCodeDialog
 from core.dialogs.unlock_dialog import UnlockDialog
-from core.managers.totp_manager import TOTPManager
-from core import __version__ as ver
+from core.managers.totp_manager import TOTP_PERIOD, TOTPManager, dependency_state
+from core.ui.icons import app_icon
+from core.ui.theme import ModernStyle, ThemeManager
+from core.ui.widgets import PanelHeader, StatsBar, make_button, make_muted_label
+
+COLUMN_SERVICE = 0
+COLUMN_CODE = 1
+COLUMN_ACTIONS = 2
+
+TICK_INTERVAL_MS = 250
+HOT_SECONDS = 10
+CRITICAL_SECONDS = 5
 
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    lock_state_changed = pyqtSignal(bool)
+
+    def __init__(self) -> None:
         super().__init__()
         self.totp_manager = TOTPManager()
-        self.secrets = {}
+        self.secrets: Dict[str, str] = {}
+        self.codes: Dict[str, Optional[str]] = {}
         self.is_unlocked = False
+        self._current_window: Optional[int] = None
+        self._remaining = TOTP_PERIOD
+        self._code_dialog: Optional[GetCodeDialog] = None
+        self._code_dialog_service: Optional[str] = None
 
-        self.setWindowTitle(f"Smart 2FA Manager {ver}")
-        self.resize(900, 500)
-
-        self.setup_application_icon()
+        self.setWindowTitle(f"Smart 2FA Manager {__version__}")
+        self.setWindowIcon(app_icon())
+        self.resize(940, 620)
+        self.setMinimumSize(780, 520)
 
         self.setup_ui()
-        self.center_window()
+        self.setup_menu()
+        self.update_storage_stat()
+        self._tick_timer = QTimer(self)
+        self._tick_timer.setInterval(TICK_INTERVAL_MS)
+        self._tick_timer.timeout.connect(self.on_tick)
 
-        if not self.totp_manager.check_storage_exists():
-            self.show_init_dialog()
-        else:
-            self.show_unlock_dialog()
+        QTimer.singleShot(0, self.startup_flow)
 
-    def setup_application_icon(self):
-        from pathlib import Path
-        project_root = Path(__file__).parent.parent
-        icon_path = project_root / "data" / "icons" / "icon.png"
+    def setup_ui(self) -> None:
+        central = QWidget()
+        self.setCentralWidget(central)
+        layout = QVBoxLayout(central)
+        layout.setContentsMargins(16, 16, 16, 12)
+        layout.setSpacing(12)
 
-        if icon_path.exists():
-            self.setWindowIcon(QIcon(str(icon_path)))
+        header = QHBoxLayout()
+        header.setSpacing(10)
 
-    def create_desktop_entry(self):
-        from core.dialogs.desktop_entry_dialog import DesktopEntryDialog
-
-        dialog = DesktopEntryDialog(self)
-        dialog.exec_()
-
-    def get_totp_time_remaining(self) -> int:
-        current_time = int(time.time())
-        return 30 - (current_time % 30)
-
-    def setup_ui(self):
-        central_widget = QWidget()
-        self.setCentralWidget(central_widget)
-        main_layout = QVBoxLayout(central_widget)
-        main_layout.setSpacing(10)
-        main_layout.setContentsMargins(15, 15, 15, 15)
-
-        header_layout = QHBoxLayout()
-        title = QLabel("🔐 Smart 2FA Manager")
-        title_font = QFont()
-        title_font.setPointSize(18)
+        title = QLabel("Smart 2FA Manager")
+        title_font = QFont(ModernStyle.FONT_FAMILY, 16)
         title_font.setBold(True)
         title.setFont(title_font)
-        title.setStyleSheet("color: #2a82da;")
-        header_layout.addWidget(title)
+        title.setStyleSheet(f"QLabel {{ color: {ModernStyle.PRIMARY}; }}")
+        header.addWidget(title)
 
-        header_layout.addStretch()
+        header.addWidget(make_muted_label(__version__))
+        header.addStretch(1)
 
-        self.status_indicator = QLabel("🔒 Locked")
-        self.status_indicator.setStyleSheet("color: #ff7d7d;")
-        header_layout.addWidget(self.status_indicator)
+        self.status_dot = QFrame()
+        self.status_dot.setFixedSize(10, 10)
+        header.addWidget(self.status_dot)
 
-        main_layout.addLayout(header_layout)
+        self.status_label = QLabel("Locked")
+        header.addWidget(self.status_label)
 
-        self.setup_menu_bar()
+        layout.addLayout(header)
 
-        self.table = QTableWidget()
-        self.table.setColumnCount(3)
-        self.table.setHorizontalHeaderLabels(["Service", "Current Code", "Actions"])
+        self.stats = StatsBar()
+        self.stats.set_value("services", "0")
+        self.stats.set_value("window", "locked")
+        self.stats.set_value("storage", "not created")
+        layout.addWidget(self.stats)
+
+        window_frame = QFrame()
+        window_frame.setObjectName("card")
+        window_layout = QVBoxLayout(window_frame)
+        window_layout.setContentsMargins(14, 10, 14, 10)
+        window_layout.setSpacing(8)
+
+        window_row = QHBoxLayout()
+        window_row.setSpacing(10)
+        window_row.addWidget(make_muted_label("Current code window"))
+        self.countdown_label = QLabel("30 s")
+        self.countdown_label.setStyleSheet(
+            f"QLabel {{ color: {ThemeManager.colors()['fg_light']};"
+            f" font-family: {ModernStyle.MONOSPACE_FAMILY}; font-weight: bold; }}"
+        )
+        window_row.addWidget(self.countdown_label)
+        window_row.addStretch(1)
+        self.auto_refresh_label = make_muted_label("")
+        window_row.addWidget(self.auto_refresh_label)
+        window_layout.addLayout(window_row)
+
+        self.window_progress = QProgressBar()
+        self.window_progress.setRange(0, TOTP_PERIOD)
+        self.window_progress.setValue(TOTP_PERIOD)
+        self.window_progress.setTextVisible(False)
+        self.window_progress.setStyleSheet(
+            ThemeManager.progress_style(ThemeManager.colors()["success"])
+        )
+        window_layout.addWidget(self.window_progress)
+        layout.addWidget(window_frame)
+
+        self.services_header = PanelHeader("SERVICES")
+        self.refresh_button = make_button("Refresh now", "default", self, 110)
+        self.refresh_button.clicked.connect(self.refresh_codes)
+        self.services_header.add_widget(self.refresh_button)
+        layout.addWidget(self.services_header)
+
+        self.table = QTableWidget(0, 3)
+        self.table.setHorizontalHeaderLabels(["Service", "Current code", "Actions"])
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.setSelectionMode(QTableWidget.SingleSelection)
+        self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setAlternatingRowColors(True)
-        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
-        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        self.table.setStyleSheet("""
-            QTableWidget {
-                background-color: #2a2a2a;
-                gridline-color: #444;
-            }
-            QHeaderView::section {
-                background-color: #353535;
-                padding: 8px;
-                border: 1px solid #444;
-                font-weight: bold;
-            }
-        """)
-        main_layout.addWidget(self.table)
+        self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(38)
+        header_view = self.table.horizontalHeader()
+        header_view.setSectionResizeMode(COLUMN_SERVICE, QHeaderView.Stretch)
+        header_view.setSectionResizeMode(COLUMN_CODE, QHeaderView.ResizeToContents)
+        header_view.setSectionResizeMode(COLUMN_ACTIONS, QHeaderView.ResizeToContents)
+        self.table.itemDoubleClicked.connect(self.open_selected_code_dialog)
+        layout.addWidget(self.table, 1)
 
-        self.setup_table_shortcuts()
-
-        button_layout = QHBoxLayout()
-        button_layout.setSpacing(10)
-
-        self.btn_add = QPushButton("+ Add Service")
-        self.btn_add.setMinimumHeight(35)
+        actions = QGridLayout()
+        actions.setSpacing(8)
+        self.btn_add = make_button("Add service", "success", self, 140)
         self.btn_add.clicked.connect(self.add_service)
-        self.btn_add.setEnabled(False)
-
-        self.btn_refresh = QPushButton("🔄 Refresh Codes")
-        self.btn_refresh.setMinimumHeight(35)
-        self.btn_refresh.clicked.connect(self.refresh_codes)
-        self.btn_refresh.setEnabled(False)
-
-        self.btn_lock = QPushButton("🔒  Lock (Ctrl + L)")
-        self.btn_lock.setMinimumHeight(35)
+        self.btn_lock = make_button("Lock", "default", self, 110)
         self.btn_lock.clicked.connect(self.lock_storage)
-        self.btn_lock.setEnabled(True)
-
-        self.btn_backup = QPushButton("💾 Backup")
-        self.btn_backup.setMinimumHeight(35)
-        self.btn_backup.clicked.connect(self.create_backup)
-        self.btn_backup.setEnabled(False)
-
-        self.btn_restore = QPushButton("📂 Restore")
-        self.btn_restore.setMinimumHeight(35)
+        self.btn_backup = make_button("Backup", "default", self, 110)
+        self.btn_backup.clicked.connect(self.open_backup_dialog)
+        self.btn_restore = make_button("Restore", "default", self, 110)
         self.btn_restore.clicked.connect(self.restore_backup)
+        actions.addWidget(self.btn_add, 0, 0)
+        actions.addWidget(self.btn_lock, 0, 1)
+        actions.addWidget(self.btn_backup, 0, 2)
+        actions.addWidget(self.btn_restore, 0, 3)
+        actions.setColumnStretch(4, 1)
+        layout.addLayout(actions)
 
-        button_layout.addWidget(self.btn_add)
-        button_layout.addWidget(self.btn_refresh)
-        button_layout.addStretch()
-        button_layout.addWidget(self.btn_lock)
-        button_layout.addWidget(self.btn_backup)
-        button_layout.addWidget(self.btn_restore)
+        self.statusBar().showMessage("Ready")
+        self._set_unlocked(False)
+        self._update_dot()
 
-        main_layout.addLayout(button_layout)
+    def setup_menu(self) -> None:
+        menu_bar = self.menuBar()
 
-        line = QFrame()
-        line.setFrameShape(QFrame.HLine)
-        line.setStyleSheet("color: #444;")
-        main_layout.addWidget(line)
+        file_menu = menu_bar.addMenu("File")
 
-        self.status_bar = QStatusBar()
-        self.setStatusBar(self.status_bar)
-
-        self.countdown_label = QLabel("")
-        self.status_bar.addPermanentWidget(self.countdown_label)
-        self.status_bar.showMessage("Ready")
-
-        self.timer = QTimer()
-        self.timer.timeout.connect(self.update_codes_and_countdown)
-
-    def setup_menu_bar(self):
-        menubar = self.menuBar()
-
-        file_menu = menubar.addMenu("File")
-
-        if sys.platform.startswith('linux'):
-            desktop_entry_action = QAction('Create Desktop Entry...', self)
-            desktop_entry_action.triggered.connect(self.create_desktop_entry)
-            file_menu.addAction(desktop_entry_action)
-            file_menu.addSeparator()
+        self.desktop_entry_action = QAction("Desktop Integration...", self)
+        self.desktop_entry_action.triggered.connect(self.open_desktop_entry_dialog)
+        file_menu.addAction(self.desktop_entry_action)
+        file_menu.addSeparator()
 
         lock_action = QAction("Lock", self)
         lock_action.setShortcut("Ctrl+L")
         lock_action.triggered.connect(self.lock_storage)
         file_menu.addAction(lock_action)
 
-        file_menu.addSeparator()
-
         exit_action = QAction("Exit", self)
         exit_action.setShortcut("Ctrl+E")
         exit_action.triggered.connect(self.close)
         file_menu.addAction(exit_action)
 
-        services_menu = menubar.addMenu("Services")
+        services_menu = menu_bar.addMenu("Services")
 
-        add_action = QAction("Add Service", self)
+        add_action = QAction("Add service", self)
         add_action.setShortcut("Ctrl+N")
         add_action.triggered.connect(self.add_service)
         services_menu.addAction(add_action)
 
-        refresh_action = QAction("Refresh Codes", self)
-        refresh_action.setShortcut("Ctrl+R")
+        refresh_action = QAction("Refresh codes", self)
+        refresh_action.setShortcut("F5")
         refresh_action.triggered.connect(self.refresh_codes)
         services_menu.addAction(refresh_action)
 
         services_menu.addSeparator()
 
-        backup_action = QAction("Create Backup", self)
+        backup_action = QAction("Backups...", self)
         backup_action.setShortcut("Ctrl+B")
-        backup_action.triggered.connect(self.create_backup)
+        backup_action.triggered.connect(self.open_backup_dialog)
         services_menu.addAction(backup_action)
 
-        restore_action = QAction("Restore from Backup", self)
+        restore_action = QAction("Restore from backup...", self)
         restore_action.setShortcut("Ctrl+Shift+R")
         restore_action.triggered.connect(self.restore_backup)
         services_menu.addAction(restore_action)
 
-        help_menu = menubar.addMenu("Help")
+        help_menu = menu_bar.addMenu("Help")
 
-        shortcuts_action = QAction("Keyboard Shortcuts", self)
-        shortcuts_action.setShortcut("Ctrl+/")
-        shortcuts_action.triggered.connect(self.show_shortcuts)
-        help_menu.addAction(shortcuts_action)
-
-        help_menu.addSeparator()
+        help_action = QAction("Help", self)
+        help_action.setShortcut("Ctrl+/")
+        help_action.triggered.connect(self.show_help)
+        help_menu.addAction(help_action)
 
         about_action = QAction("About", self)
         about_action.setShortcut("F1")
         about_action.triggered.connect(self.show_about)
         help_menu.addAction(about_action)
 
-    def show_shortcuts(self):
-        from PyQt5.QtWidgets import QScrollArea, QVBoxLayout, QWidget, QFrame
+        self.copy_action = QAction(self)
+        self.copy_action.setShortcut("Ctrl+C")
+        self.copy_action.triggered.connect(self.copy_selected_code)
+        self.addAction(self.copy_action)
 
-        dialog = QDialog(self)
-        dialog.setWindowTitle("Smart 2FA Manager - Keyboard Shortcuts")
-        dialog.setMinimumWidth(550)
-        dialog.setMinimumHeight(500)
+        self.code_action = QAction(self)
+        self.code_action.setShortcut("Ctrl+G")
+        self.code_action.triggered.connect(self.open_selected_code_dialog)
+        self.addAction(self.code_action)
 
-        layout = QVBoxLayout(dialog)
-        layout.setSpacing(10)
+        self.qr_action = QAction(self)
+        self.qr_action.setShortcut("Ctrl+Q")
+        self.qr_action.triggered.connect(self.show_selected_qr)
+        self.addAction(self.qr_action)
 
-        header = QLabel("Keyboard Shortcuts")
-        header_font = QFont()
-        header_font.setPointSize(16)
-        header_font.setBold(True)
-        header.setFont(header_font)
-        header.setAlignment(Qt.AlignCenter)
-        header.setStyleSheet("color: #2a82da; padding: 10px;")
-        layout.addWidget(header)
+        self.delete_action = QAction(self)
+        self.delete_action.setShortcut(Qt.Key_Delete)
+        self.delete_action.triggered.connect(self.delete_selected_service)
+        self.addAction(self.delete_action)
 
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setStyleSheet("""
-            QScrollArea {
-                border: none;
-                background-color: #2a2a2a;
-            }
-            QScrollBar:vertical {
-                background-color: #353535;
-                width: 12px;
-                border-radius: 6px;
-            }
-            QScrollBar::handle:vertical {
-                background-color: #2a82da;
-                border-radius: 6px;
-                min-height: 20px;
-            }
-            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
-                height: 0px;
-            }
-        """)
+    def startup_flow(self) -> None:
+        missing = [name for name, found in dependency_state().items() if not found]
+        if missing:
+            QMessageBox.critical(
+                self,
+                "Missing dependencies",
+                "The following programs were not found in PATH:\n"
+                + "\n".join(missing)
+                + "\n\nInstall them with the distribution package manager and restart.",
+            )
+            QApplication.instance().quit()
+            return
 
-        content_widget = QWidget()
-        content_layout = QVBoxLayout(content_widget)
-        content_layout.setSpacing(20)
-        content_layout.setContentsMargins(15, 15, 15, 15)
+        if not self.totp_manager.check_storage_exists():
+            self.show_init_dialog()
+        else:
+            self.show_unlock_dialog()
 
-        def add_shortcut_table(title, shortcuts):
-            title_label = QLabel(title)
-            title_font = QFont()
-            title_font.setPointSize(12)
-            title_font.setBold(True)
-            title_label.setFont(title_font)
-            title_label.setStyleSheet("color: #2a82da; padding-top: 10px;")
-            content_layout.addWidget(title_label)
-
-            line = QFrame()
-            line.setFrameShape(QFrame.HLine)
-            line.setStyleSheet("background-color: #444; max-height: 1px;")
-            content_layout.addWidget(line)
-
-            for key, desc in shortcuts:
-                item_widget = QWidget()
-                item_layout = QHBoxLayout(item_widget)
-                item_layout.setContentsMargins(10, 5, 10, 5)
-                item_layout.setSpacing(20)
-
-                key_label = QLabel(key)
-                key_label.setFont(QFont("Monospace", 11))
-                key_label.setStyleSheet("""
-                    color: #2a82da;
-                    background-color: #353535;
-                    padding: 4px 10px;
-                    border-radius: 4px;
-                    min-width: 120px;
-                """)
-                key_label.setAlignment(Qt.AlignCenter)
-
-                desc_label = QLabel(desc)
-                desc_label.setStyleSheet("color: #cccccc;")
-
-                item_layout.addWidget(key_label)
-                item_layout.addWidget(desc_label)
-                item_layout.addStretch()
-
-                content_layout.addWidget(item_widget)
-
-        add_shortcut_table("🌐 Global Shortcuts", [
-            ("Ctrl + L", "Lock Storage"),
-            ("Ctrl + E", "Exit Application"),
-            ("F1", "About"),
-            ("Ctrl + /", "Show this help"),
-        ])
-
-        add_shortcut_table("🔧 Services Shortcuts", [
-            ("Ctrl + N", "Add New Service"),
-            ("Ctrl + R", "Refresh Codes"),
-            ("Ctrl + B", "Create Backup"),
-            ("Ctrl + Shift + R", "Restore from Backup"),
-        ])
-
-        add_shortcut_table("📋 Table Actions (when row selected)", [
-            ("Ctrl + C", "Copy Code"),
-            ("Ctrl + G", "Get Code Dialog"),
-            ("Ctrl + Q", "Show QR Code"),
-            ("Del", "Delete Service"),
-        ])
-
-        note_label = QLabel("💡 Tip: Select a service row in the table to use Table Actions shortcuts")
-        note_label.setStyleSheet("color: #ff9800; padding: 10px; margin-top: 10px;")
-        note_label.setWordWrap(True)
-        content_layout.addWidget(note_label)
-
-        content_layout.addStretch()
-
-        scroll.setWidget(content_widget)
-        layout.addWidget(scroll)
-
-        btn_close = QPushButton("Close")
-        btn_close.setMinimumHeight(35)
-        btn_close.setStyleSheet("""
-            QPushButton {
-                background-color: #2a82da;
-                color: white;
-                border-radius: 5px;
-                padding: 8px;
-                font-weight: bold;
-            }
-            QPushButton:hover {
-                background-color: #1a72ca;
-            }
-        """)
-        btn_close.clicked.connect(dialog.accept)
-        layout.addWidget(btn_close)
-
-        dialog.setStyleSheet("""
-            QDialog {
-                background-color: #2a2a2a;
-            }
-            QLabel {
-                color: #ffffff;
-            }
-        """)
-
-        dialog.exec_()
-
-    def center_window(self):
-        frame = self.frameGeometry()
-        center = QDesktopWidget().availableGeometry().center()
-        frame.moveCenter(center)
-        self.move(frame.topLeft())
-
-    def show_init_dialog(self):
+    def show_init_dialog(self) -> None:
         dialog = InitDialog(self)
-        if dialog.exec_() == QDialog.Accepted:
-            password = dialog.get_password()
-            self.totp_manager.set_password(password)
-            if self.totp_manager.save_secrets({}):
-                QMessageBox.information(self, "Success", "Storage created successfully!")
-                self.show_unlock_dialog()
-            else:
-                QMessageBox.critical(self, "Error", "Failed to create storage!")
-                sys.exit(1)
-        else:
-            sys.exit(0)
-
-    def show_unlock_dialog(self):
-        dialog = UnlockDialog(self)
-        if dialog.exec_() == QDialog.Accepted:
-            password = dialog.get_password()
-            self.totp_manager.set_password(password)
-            self.secrets = self.totp_manager.load_secrets()
-
-            if self.secrets is not None:
-                self.is_unlocked = True
-                self.status_indicator.setText("🔓 Unlocked")
-                self.status_indicator.setStyleSheet("color: #2e7d32;")
-                self.btn_add.setEnabled(True)
-                self.btn_refresh.setEnabled(True)
-                self.btn_backup.setEnabled(True)
-                self.build_table()
-                self.timer.start(1000)
-                self.status_bar.showMessage(f"Loaded {len(self.secrets)} services", 3000)
-            else:
-                self.timer.stop()
-                self.is_unlocked = False
-                self.secrets = {}
-                self.table.setRowCount(0)
-                self.countdown_label.setText("")
-                QMessageBox.critical(self, "Error", "Wrong password or corrupted storage!")
-                self.show_unlock_dialog()
-        else:
-            sys.exit(0)
-
-    def lock_storage(self):
-        self.is_unlocked = False
-        self.secrets = {}
-        self.status_indicator.setText("🔒 Locked")
-        self.status_indicator.setStyleSheet("color: #ff7d7d;")
-        self.btn_add.setEnabled(False)
-        self.btn_refresh.setEnabled(False)
-        self.btn_backup.setEnabled(False)
-        self.table.setRowCount(0)
-        self.timer.stop()
-        self.countdown_label.setText("")
-        self.status_bar.showMessage("Locked", 2000)
+        if dialog.exec_() != QDialog.Accepted:
+            self.close()
+            return
+        self.totp_manager.set_password(dialog.get_password())
+        if not self.totp_manager.save_secrets({}):
+            QMessageBox.critical(self, "Storage", "The storage could not be created.")
+            self.close()
+            return
         self.show_unlock_dialog()
 
-    def build_table(self):
-        self.table.setRowCount(0)
+    def show_unlock_dialog(self) -> None:
+        while True:
+            dialog = UnlockDialog(self, path_hint=str(self.totp_manager.storage_path()))
+            if dialog.exec_() != QDialog.Accepted:
+                self.close()
+                return
+            self.totp_manager.set_password(dialog.get_password())
+            secrets = self.totp_manager.load_secrets()
+            if secrets is None:
+                QMessageBox.critical(
+                    self,
+                    "Unlock",
+                    "Wrong password or the storage cannot be decrypted.",
+                )
+                continue
+            self.secrets = secrets
+            self._set_unlocked(True)
+            self.build_table()
+            self.refresh_codes()
+            self._tick_timer.start()
+            self.statusBar().showMessage(f"{len(self.secrets)} service(s) loaded", 4000)
+            return
 
-        for service, secret in sorted(self.secrets.items()):
+    def lock_storage(self) -> None:
+        self._tick_timer.stop()
+        self.totp_manager.clear_password()
+        self.secrets = {}
+        self.codes = {}
+        self._current_window = None
+        self.table.setRowCount(0)
+        self._set_unlocked(False)
+        self.statusBar().showMessage("Storage locked", 3000)
+        self.show_unlock_dialog()
+
+    def _set_unlocked(self, unlocked: bool) -> None:
+        self.is_unlocked = unlocked
+        for widget in (self.btn_add, self.refresh_button, self.btn_backup, self.btn_restore):
+            widget.setEnabled(unlocked)
+        self.btn_lock.setEnabled(True)
+        self.status_label.setText("Unlocked" if unlocked else "Locked")
+        self._update_dot()
+        self.lock_state_changed.emit(unlocked)
+        if not unlocked:
+            self.stats.set_value("window", "locked")
+
+    def _update_dot(self) -> None:
+        colors = ThemeManager.colors()
+        color = colors["accent_green"] if self.is_unlocked else colors["border"]
+        self.status_dot.setStyleSheet(
+            f"QFrame {{ background-color: {color}; border-radius: 5px; }}"
+        )
+        label_color = colors["accent_green"] if self.is_unlocked else colors["fg_medium"]
+        self.status_label.setStyleSheet(f"QLabel {{ color: {label_color}; }}")
+
+    def build_table(self) -> None:
+        self.table.setRowCount(0)
+        for service in sorted(self.secrets):
             row = self.table.rowCount()
             self.table.insertRow(row)
 
             service_item = QTableWidgetItem(service)
-            self.table.setItem(row, 0, service_item)
+            self.table.setItem(row, COLUMN_SERVICE, service_item)
 
-            code = self.totp_manager.generate_totp(secret)
-            code_item = QTableWidgetItem(code if code else "ERROR")
+            code_item = QTableWidgetItem("------")
             code_item.setTextAlignment(Qt.AlignCenter)
-            code_item.setFont(QFont("Monospace", 11))
-            if not code:
-                code_item.setForeground(Qt.red)
-            self.table.setItem(row, 1, code_item)
+            code_item.setFont(QFont("DejaVu Sans Mono", 12, QFont.Bold))
+            self.table.setItem(row, COLUMN_CODE, code_item)
 
-            actions_widget = QWidget()
-            actions_layout = QHBoxLayout(actions_widget)
-            actions_layout.setContentsMargins(5, 2, 5, 2)
-            actions_layout.setSpacing(5)
+            self.table.setCellWidget(row, COLUMN_ACTIONS, self.build_actions(service))
+        self.stats.set_value("services", str(len(self.secrets)))
 
-            copy_btn = QPushButton("📋 Copy")
-            copy_btn.setMaximumWidth(70)
-            copy_btn.clicked.connect(lambda checked, svc=service, c=code: self.copy_code(svc, c))
+    def build_actions(self, service: str) -> QWidget:
+        container = QWidget()
+        row = QHBoxLayout(container)
+        row.setContentsMargins(4, 2, 4, 2)
+        row.setSpacing(6)
 
-            get_btn = QPushButton("🔑 Get")
-            get_btn.setMaximumWidth(60)
-            get_btn.clicked.connect(lambda checked, svc=service: self.show_code_dialog(svc))
+        copy_button = make_button("Copy", "default", container, 70)
+        copy_button.clicked.connect(lambda: self.copy_code(service))
+        row.addWidget(copy_button)
 
-            qr_btn = QPushButton("📱 QR")
-            qr_btn.setMaximumWidth(60)
-            qr_btn.setStyleSheet("background-color: #ff9800;")
-            qr_btn.clicked.connect(lambda checked, svc=service, sec=secret: self.show_qr_dialog(svc, sec))
+        code_button = make_button("Code", "default", container, 70)
+        code_button.clicked.connect(lambda: self.open_code_dialog(service))
+        row.addWidget(code_button)
 
-            del_btn = QPushButton("🗑 Delete")
-            del_btn.setMaximumWidth(70)
-            del_btn.setStyleSheet("background-color: #da2a2a;")
-            del_btn.clicked.connect(lambda checked, svc=service: self.delete_service(svc))
+        qr_button = make_button("QR", "warning", container, 56)
+        qr_button.clicked.connect(lambda: self.show_qr_dialog(service))
+        row.addWidget(qr_button)
 
-            actions_layout.addWidget(copy_btn)
-            actions_layout.addWidget(get_btn)
-            actions_layout.addWidget(qr_btn)
-            actions_layout.addWidget(del_btn)
+        edit_button = make_button("Edit", "default", container, 60)
+        edit_button.clicked.connect(lambda: self.edit_service(service))
+        row.addWidget(edit_button)
 
-            self.table.setCellWidget(row, 2, actions_widget)
+        delete_button = make_button("Delete", "danger", container, 76)
+        delete_button.clicked.connect(lambda: self.delete_service(service))
+        row.addWidget(delete_button)
+        return container
 
-    def setup_table_shortcuts(self):
-        copy_shortcut = QAction(self)
-        copy_shortcut.setShortcut("Ctrl+C")
-        copy_shortcut.triggered.connect(self.copy_selected_code)
-        self.addAction(copy_shortcut)
+    def selected_service(self) -> Optional[str]:
+        row = self.table.currentRow()
+        if row < 0:
+            return None
+        item = self.table.item(row, COLUMN_SERVICE)
+        return item.text() if item is not None else None
 
-        get_shortcut = QAction(self)
-        get_shortcut.setShortcut("Ctrl+G")
-        get_shortcut.triggered.connect(self.get_selected_code)
-        self.addAction(get_shortcut)
+    def on_tick(self) -> None:
+        if not self.is_unlocked:
+            return
+        timestamp = int(time.time())
+        window = timestamp // TOTP_PERIOD
+        remaining = TOTP_PERIOD - (timestamp % TOTP_PERIOD)
+        self._remaining = remaining
 
-        qr_shortcut = QAction(self)
-        qr_shortcut.setShortcut("Ctrl+Q")
-        qr_shortcut.triggered.connect(self.qr_selected_code)
-        self.addAction(qr_shortcut)
+        if window != self._current_window:
+            self._current_window = window
+            self.update_codes()
 
-        delete_shortcut = QAction(self)
-        delete_shortcut.setShortcut(Qt.Key_Delete)
-        delete_shortcut.triggered.connect(self.delete_selected_service)
-        self.addAction(delete_shortcut)
+        self.update_countdown(remaining)
 
-    def get_selected_service(self):
-        current_row = self.table.currentRow()
-        if current_row >= 0:
-            service_item = self.table.item(current_row, 0)
-            if service_item:
-                return service_item.text()
-        return None
+    def update_codes(self) -> None:
+        if not self.is_unlocked:
+            return
+        self.codes = self.totp_manager.generate_many(self.secrets)
+        for row in range(self.table.rowCount()):
+            service_item = self.table.item(row, COLUMN_SERVICE)
+            if service_item is None:
+                continue
+            code = self.codes.get(service_item.text())
+            code_item = self.table.item(row, COLUMN_CODE)
+            if code_item is None:
+                continue
+            colors = ThemeManager.colors()
+            if code is None:
+                code_item.setText("ERROR")
+                code_item.setForeground(QColor(ModernStyle.DANGER))
+                continue
+            code_item.setText(code)
+            code_item.setForeground(QColor(colors["fg_light"]))
+        if self._code_dialog is not None and self._code_dialog_service:
+            new_code = self.codes.get(self._code_dialog_service)
+            if new_code:
+                self._code_dialog.set_code(new_code)
 
-    def copy_selected_code(self):
-        service = self.get_selected_service()
-        if service and service in self.secrets:
-            code = self.totp_manager.generate_totp(self.secrets[service])
-            if code:
-                self.copy_code(service, code)
+    def update_countdown(self, remaining: int) -> None:
+        colors = ThemeManager.colors()
+        if remaining <= CRITICAL_SECONDS:
+            color = ModernStyle.DANGER
+            label_color = ModernStyle.DANGER
+        elif remaining <= HOT_SECONDS:
+            color = ModernStyle.WARNING
+            label_color = colors["accent_yellow"]
+        else:
+            color = colors["success"]
+            label_color = colors["fg_light"]
 
-    def get_selected_code(self):
-        service = self.get_selected_service()
+        self.countdown_label.setText(f"{remaining:2d} s")
+        self.countdown_label.setStyleSheet(
+            f"QLabel {{ color: {label_color};"
+            f" font-family: {ModernStyle.MONOSPACE_FAMILY}; font-weight: bold; }}"
+        )
+        self.window_progress.setValue(remaining)
+        self.window_progress.setStyleSheet(ThemeManager.progress_style(color))
+        self.stats.set_value("window", f"{remaining} s")
+        self.auto_refresh_label.setText(
+            "Codes refresh automatically on the window boundary"
+        )
+        if self._code_dialog is not None:
+            self._code_dialog.set_remaining(remaining)
+
+    def refresh_codes(self) -> None:
+        if not self.is_unlocked:
+            return
+        self.update_codes()
+        self.update_countdown(self._remaining)
+        self.statusBar().showMessage("Codes refreshed", 2000)
+
+    def copy_code(self, service: str) -> None:
+        code = self.codes.get(service)
+        if not code:
+            self.statusBar().showMessage(f"No code for {service}", 2000)
+            return
+        QApplication.clipboard().setText(code)
+        self.statusBar().showMessage(f"Code for {service} copied", 2000)
+
+    def copy_selected_code(self) -> None:
+        service = self.selected_service()
         if service:
-            self.show_code_dialog(service)
+            self.copy_code(service)
 
-    def qr_selected_code(self):
-        service = self.get_selected_service()
-        if service and service in self.secrets:
-            self.show_qr_dialog(service, self.secrets[service])
+    def open_code_dialog(self, service: str) -> None:
+        code = self.codes.get(service)
+        if self._code_dialog is not None:
+            self._code_dialog.close()
+        dialog = GetCodeDialog(self, service, code or "------", self._remaining)
+        dialog.setAttribute(Qt.WA_DeleteOnClose, True)
+        dialog.finished.connect(self.on_code_dialog_closed)
+        self._code_dialog = dialog
+        self._code_dialog_service = service
+        dialog.show()
 
-    def delete_selected_service(self):
-        service = self.get_selected_service()
+    def on_code_dialog_closed(self, _result: int) -> None:
+        self._code_dialog = None
+        self._code_dialog_service = None
+
+    def open_selected_code_dialog(self, *_args) -> None:
+        service = self.selected_service()
+        if service:
+            self.open_code_dialog(service)
+
+    def show_qr_dialog(self, service: str) -> None:
+        secret = self.secrets.get(service)
+        if not secret:
+            return
+        QRCodeDialog(self, service, secret).exec_()
+
+    def show_selected_qr(self) -> None:
+        service = self.selected_service()
+        if service:
+            self.show_qr_dialog(service)
+
+    def add_service(self) -> None:
+        if not self.is_unlocked:
+            return
+        dialog = AddServiceDialog(self)
+        if dialog.exec_() != QDialog.Accepted:
+            return
+        service, secret = dialog.get_values()
+        if service in self.secrets:
+            answer = QMessageBox.question(
+                self,
+                "Service exists",
+                f"{service} already exists. Overwrite the secret?",
+                QMessageBox.Yes | QMessageBox.No,
+            )
+            if answer != QMessageBox.Yes:
+                return
+        self.secrets[service] = secret
+        if not self.totp_manager.save_secrets(self.secrets):
+            QMessageBox.critical(self, "Storage", "The secret store could not be saved.")
+            return
+        self.build_table()
+        self.refresh_codes()
+        self.select_service(service)
+        self.statusBar().showMessage(f"{service} saved", 3000)
+
+    def edit_service(self, service: str) -> None:
+        secret = self.secrets.get(service)
+        if secret is None:
+            return
+        dialog = AddServiceDialog(self, service, secret, title=f"Edit {service}")
+        if dialog.exec_() != QDialog.Accepted:
+            return
+        _name, updated_secret = dialog.get_values()
+        self.secrets[service] = updated_secret
+        if not self.totp_manager.save_secrets(self.secrets):
+            QMessageBox.critical(self, "Storage", "The secret store could not be saved.")
+            return
+        self.refresh_codes()
+        self.statusBar().showMessage(f"{service} updated", 3000)
+
+    def delete_service(self, service: str) -> None:
+        if service not in self.secrets:
+            return
+        answer = QMessageBox.question(
+            self,
+            "Delete service",
+            f"Delete {service}? This removes the secret from the store.",
+            QMessageBox.Yes | QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return
+        self.secrets.pop(service, None)
+        if not self.totp_manager.save_secrets(self.secrets):
+            QMessageBox.critical(self, "Storage", "The secret store could not be saved.")
+            return
+        self.build_table()
+        self.refresh_codes()
+        self.statusBar().showMessage(f"{service} deleted", 3000)
+
+    def delete_selected_service(self) -> None:
+        service = self.selected_service()
         if service:
             self.delete_service(service)
 
-    def show_qr_dialog(self, service: str, secret: str):
-        if not self.is_unlocked:
-            return
-
-        from core.dialogs.qr_code_dialog import QRCodeDialog
-        dialog = QRCodeDialog(self, service, secret)
-        dialog.exec_()
-
-    def update_codes_and_countdown(self):
-        if not self.is_unlocked:
-            return
-
-        remaining = self.get_totp_time_remaining()
-        if remaining <= 3:
-            self.countdown_label.setText(f"⚠️ Code expires in: {remaining}s")
-            self.countdown_label.setStyleSheet("color: #ff7d7d; padding-right: 10px;")
-        elif remaining <= 10:
-            self.countdown_label.setText(f"Code expires in: {remaining}s")
-            self.countdown_label.setStyleSheet("color: #ff9800; padding-right: 10px;")
-        else:
-            self.countdown_label.setText(f"Code expires in: {remaining}s")
-            self.countdown_label.setStyleSheet("color: #888; padding-right: 10px;")
-
+    def select_service(self, service: str) -> None:
         for row in range(self.table.rowCount()):
-            service_item = self.table.item(row, 0)
-            if service_item:
-                service = service_item.text()
-                secret = self.secrets.get(service)
-                if secret:
-                    code = self.totp_manager.generate_totp(secret)
-                    if code:
-                        self.table.item(row, 1).setText(code)
+            item = self.table.item(row, COLUMN_SERVICE)
+            if item is not None and item.text() == service:
+                self.table.selectRow(row)
+                return
 
-    def refresh_codes(self):
-        self.update_codes_and_countdown()
-        self.status_bar.showMessage("Codes refreshed", 1000)
-
-    def add_service(self):
+    def open_backup_dialog(self) -> None:
         if not self.is_unlocked:
             return
+        BackupDialog(self.totp_manager, self).exec_()
+        self.update_storage_stat()
 
-        dialog = AddServiceDialog(self)
-        if dialog.exec_() == QDialog.Accepted:
-            service, secret = dialog.get_values()
-
-            if service in self.secrets:
-                reply = QMessageBox.question(
-                    self, "Confirm",
-                    f"Service '{service}' already exists. Overwrite?",
-                    QMessageBox.Yes | QMessageBox.No
-                )
-                if reply != QMessageBox.Yes:
-                    return
-
-            self.secrets[service] = secret
-            if self.totp_manager.save_secrets(self.secrets):
-                self.build_table()
-                self.status_bar.showMessage(f"Service '{service}' added", 3000)
-            else:
-                QMessageBox.critical(self, "Error", "Failed to save secrets!")
-
-    def copy_code(self, service: str, code: str):
-        if code and code != "ERROR":
-            clipboard = QApplication.clipboard()
-            clipboard.setText(code)
-            self.status_bar.showMessage(f"Code for '{service}' copied to clipboard", 2000)
-
-    def show_code_dialog(self, service: str):
-        if not self.is_unlocked:
-            return
-
-        secret = self.secrets.get(service)
-        if secret:
-            code = self.totp_manager.generate_totp(secret)
-            if code:
-                dialog = GetCodeDialog(self, service, code)
-                dialog.exec_()
-            else:
-                QMessageBox.critical(self, "Error", "Failed to generate code!")
-
-    def delete_service(self, service: str):
-        if not self.is_unlocked:
-            return
-
-        reply = QMessageBox.question(
-            self, "Confirm Delete",
-            f"Delete service '{service}'?",
-            QMessageBox.Yes | QMessageBox.No
-        )
-
-        if reply == QMessageBox.Yes:
-            del self.secrets[service]
-            if self.totp_manager.save_secrets(self.secrets):
-                self.build_table()
-                self.status_bar.showMessage(f"Service '{service}' deleted", 3000)
-            else:
-                QMessageBox.critical(self, "Error", "Failed to delete service!")
-
-    def create_backup(self):
-        if not self.is_unlocked:
-            return
-
-        backup_file = self.totp_manager.create_backup()
-        if backup_file:
-            QMessageBox.information(
-                self, "Backup Created",
-                f"Backup saved to:\n{backup_file}"
-            )
-            self.status_bar.showMessage("Backup created", 3000)
-        else:
-            QMessageBox.critical(self, "Error", "Failed to create backup!")
-
-    def restore_backup(self):
-        if self.is_unlocked:
-            self.lock_storage()
-
+    def restore_backup(self) -> None:
         dialog = BackupRestoreDialog(self)
-        if dialog.exec_() == QDialog.Accepted:
-            backup_file, new_password = dialog.get_values()
-            if backup_file and new_password:
-                if self.totp_manager.restore_from_backup(Path(backup_file), new_password):
-                    QMessageBox.information(self, "Success", "Restore completed! Please unlock with new password.")
-                    self.show_unlock_dialog()
-                else:
-                    QMessageBox.critical(self, "Error", "Restore failed! Check backup file and password.")
-
-    def show_about(self):
-        dialog = AboutDialog(self)
-        dialog.exec_()
-
-    def closeEvent(self, event):
-        if self.is_unlocked:
-            reply = QMessageBox.question(
-                self, "Exit",
-                "Are you sure you want to exit?",
-                QMessageBox.Yes | QMessageBox.No
+        if dialog.exec_() != QDialog.Accepted:
+            return
+        backup_file, password = dialog.get_values()
+        if not backup_file:
+            return
+        if not self.totp_manager.restore_from_backup(Path(backup_file), password):
+            QMessageBox.critical(
+                self,
+                "Restore",
+                "The backup could not be decrypted with this password.",
             )
-            if reply == QMessageBox.Yes:
-                self.timer.stop()
-                event.accept()
-            else:
+            return
+        QMessageBox.information(
+            self,
+            "Restore",
+            "The store was restored. Unlock it with the password of the backup.",
+        )
+        self.totp_manager.clear_password()
+        self._set_unlocked(False)
+        self._tick_timer.stop()
+        self.show_unlock_dialog()
+
+    def open_desktop_entry_dialog(self) -> None:
+        DesktopEntryDialog(self).exec_()
+
+    def show_help(self) -> None:
+        help_dialog(self).exec_()
+
+    def show_about(self) -> None:
+        about_dialog(self).exec_()
+
+    def update_storage_stat(self) -> None:
+        path = self.totp_manager.storage_path()
+        if not path.exists():
+            self.stats.set_value("storage", "not created")
+            return
+        count = self.totp_manager.backup_count()
+        self.stats.set_value("storage", f"{count} backup(s)")
+
+    def apply_theme(self, mode: str) -> None:
+        application = QApplication.instance()
+        if application is None:
+            return
+        ThemeManager.apply(application, mode)
+        self.stats.restyle()
+        self._update_dot()
+        self.update_countdown(self._remaining)
+        self.update_codes()
+
+    def closeEvent(self, event) -> None:
+        if self.is_unlocked:
+            answer = QMessageBox.question(
+                self,
+                "Exit",
+                "Exit Smart 2FA Manager?",
+                QMessageBox.Yes | QMessageBox.No,
+            )
+            if answer != QMessageBox.Yes:
                 event.ignore()
-        else:
-            event.accept()
+                return
+        self._tick_timer.stop()
+        self.totp_manager.clear_password()
+        event.accept()

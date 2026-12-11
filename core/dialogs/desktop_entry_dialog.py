@@ -1,233 +1,138 @@
-# Copyright (©) 2026, Alexander Suvorov. All rights reserved.
-import os
-import sys
-from PyQt5.QtWidgets import (
-    QDialog,
-    QVBoxLayout,
-    QHBoxLayout,
-    QLabel,
-    QPushButton,
-    QCheckBox,
-    QMessageBox,
-    QGroupBox
-)
-from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QFont
+# ==============================================================
+# Smart 2FA Manager (Gui)
+# https://github.com/smartlegionlab/smart-2fa-manager-desktop
+# Copyright (c) 2026, Alexander Suvorov. All rights reserved.
+# License: BSD 3-Clause
+# ==============================================================
+from typing import Optional
 
-from core import __version__ as ver
+from PyQt5.QtWidgets import (
+    QCheckBox,
+    QDialog,
+    QGridLayout,
+    QGroupBox,
+    QLabel,
+    QMessageBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from core.managers import desktop_entry
+from core.ui.widgets import make_button, make_muted_label
 
 
 class DesktopEntryDialog(QDialog):
-    def __init__(self, parent=None):
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
-        self.parent = parent
-        self.setWindowTitle("Create Desktop Entry")
-        self.setMinimumWidth(550)
-        self.setModal(True)
+        self.setWindowTitle("Desktop Integration")
+        self.setMinimumWidth(560)
 
-        self.app_name = "Smart 2fa Manager"
-        self.app_executable = sys.executable
-        self.app_path = os.path.abspath(sys.argv[0])
-        self.icon_path = self.find_icon_path()
-
-        self.setup_ui()
-        self.center_dialog()
-
-    @staticmethod
-    def find_icon_path():
-        from pathlib import Path
-        project_root = Path(__file__).parent.parent.parent
-        icon_path = project_root / "data" / "icons" / "icon.png"
-        return str(icon_path) if icon_path.exists() else ""
-
-    def setup_ui(self):
         layout = QVBoxLayout(self)
-        layout.setSpacing(15)
+        layout.setSpacing(12)
 
-        title_label = QLabel("Create Desktop Entry")
-        title_font = QFont()
-        title_font.setPointSize(14)
-        title_font.setBold(True)
-        title_label.setFont(title_font)
-        title_label.setAlignment(Qt.AlignCenter)
-        title_label.setStyleSheet("color: #2a82da; margin: 10px;")
-        layout.addWidget(title_label)
-
-        info_group = QGroupBox("Application Information")
-        info_layout = QVBoxLayout(info_group)
-
-        info_text = QLabel(
-            f"<b>Name:</b> {self.app_name}<br>"
-            f"<b>Application Path:</b> {self.app_path}<br>"
-            f"<b>Icon:</b> {self.icon_path if self.icon_path else 'Not found'}"
+        info = QLabel(
+            "Entries are written to the application menu and to the desktop. "
+            "Every file created here contains a marked field and is removed by "
+            "the uninstaller."
         )
-        info_text.setTextFormat(Qt.RichText)
-        info_text.setWordWrap(True)
-        info_layout.addWidget(info_text)
+        info.setWordWrap(True)
+        layout.addWidget(info)
 
-        layout.addWidget(info_group)
+        details = QGroupBox("Paths")
+        details_layout = QGridLayout(details)
+        details_layout.setSpacing(6)
+        details_layout.addWidget(make_muted_label("Menu"), 0, 0)
+        details_layout.addWidget(make_muted_label(str(desktop_entry.menu_entry_path())), 0, 1)
+        details_layout.addWidget(make_muted_label("Desktop"), 1, 0)
+        details_layout.addWidget(make_muted_label(str(desktop_entry.desktop_entry_path())), 1, 1)
+        details_layout.addWidget(make_muted_label("Exec"), 2, 0)
+        details_layout.addWidget(make_muted_label(desktop_entry.launcher_command()), 2, 1)
+        details_layout.addWidget(make_muted_label("Icon"), 3, 0)
+        details_layout.addWidget(make_muted_label(desktop_entry.icon_path()), 3, 1)
+        layout.addWidget(details)
 
-        options_group = QGroupBox("Create shortcuts in:")
-        options_layout = QVBoxLayout(options_group)
-
-        self.app_menu_checkbox = QCheckBox("Application Menu (~/.local/share/applications/)")
-        self.app_menu_checkbox.setChecked(True)
-        options_layout.addWidget(self.app_menu_checkbox)
-
-        self.desktop_checkbox = QCheckBox("Desktop (~/Desktop/)")
+        options = QGroupBox("Create")
+        options_layout = QVBoxLayout(options)
+        self.menu_checkbox = QCheckBox("Application menu entry")
+        self.menu_checkbox.setChecked(not desktop_entry.menu_entry_path().exists())
+        self.menu_checkbox.setEnabled(not desktop_entry.menu_entry_path().exists())
+        self.desktop_checkbox = QCheckBox("Desktop shortcut")
         self.desktop_checkbox.setChecked(False)
+        self.desktop_checkbox.setEnabled(not desktop_entry.desktop_entry_path().exists())
+        options_layout.addWidget(self.menu_checkbox)
         options_layout.addWidget(self.desktop_checkbox)
+        layout.addWidget(options)
 
-        layout.addWidget(options_group)
-
-        note_label = QLabel(
-            "📌 <b>Note:</b> After creation, you may need to log out and back in "
-            "or restart your desktop for the entry to appear in the menu."
+        existing = desktop_entry.existing_entries()
+        self.status_label = make_muted_label(
+            "Existing entries: " + ", ".join(item.name for item in existing)
+            if existing else "No entries created yet."
         )
-        note_label.setTextFormat(Qt.RichText)
-        note_label.setWordWrap(True)
-        note_label.setStyleSheet("color: #0d47a1; background-color: #e3f2fd; padding: 8px; border-radius: 5px;")
-        layout.addWidget(note_label)
+        self.status_label.setWordWrap(True)
+        layout.addWidget(self.status_label)
 
-        button_layout = QHBoxLayout()
+        buttons = QGridLayout()
+        buttons.setSpacing(8)
+        create = make_button("Create", "primary", self, 120)
+        create.clicked.connect(self.create_entries)
+        remove = make_button("Remove entries", "danger", self, 140)
+        remove.clicked.connect(self.remove_entries)
+        close = make_button("Close", "default", self, 110)
+        close.clicked.connect(self.accept)
+        buttons.addWidget(create, 0, 0)
+        buttons.addWidget(remove, 0, 1)
+        buttons.addWidget(close, 0, 2)
+        layout.addLayout(buttons)
 
-        self.create_btn = QPushButton("Create Entry")
-        self.create_btn.setMinimumHeight(40)
-        self.create_btn.setStyleSheet("""
-            QPushButton {
-                background-color: #2a82da;
-                color: white;
-                font-weight: bold;
-                border-radius: 5px;
-                padding: 8px 16px;
-            }
-            QPushButton:hover {
-                background-color: #1a72ca;
-            }
-        """)
-        self.create_btn.clicked.connect(self.create_desktop_entry)
-
-        self.cancel_btn = QPushButton("Cancel")
-        self.cancel_btn.setMinimumHeight(40)
-        self.cancel_btn.setStyleSheet("""
-            QPushButton {
-                background-color: #666;
-                color: white;
-                border-radius: 5px;
-                padding: 8px 16px;
-            }
-            QPushButton:hover {
-                background-color: #555;
-            }
-        """)
-        self.cancel_btn.clicked.connect(self.reject)
-
-        button_layout.addWidget(self.create_btn)
-        button_layout.addWidget(self.cancel_btn)
-        layout.addLayout(button_layout)
-
-    def center_dialog(self):
-        if self.parent:
-            x = self.parent.x() + (self.parent.width() - self.width()) // 2
-            y = self.parent.y() + (self.parent.height() - self.height()) // 2
-            self.move(x, y)
-
-    def create_desktop_entry(self):
-
-        created_files = []
+    def create_entries(self) -> None:
+        created = []
         errors = []
-
-        if self.app_menu_checkbox.isChecked():
-            success, message = self.create_app_menu_entry()
-            if success:
-                created_files.append(message)
+        if self.menu_checkbox.isChecked() and self.menu_checkbox.isEnabled():
+            if desktop_entry.create_menu_entry():
+                created.append(str(desktop_entry.menu_entry_path()))
             else:
-                errors.append(message)
-
-        if self.desktop_checkbox.isChecked():
-            success, message = self.create_desktop_shortcut()
-            if success:
-                created_files.append(message)
+                errors.append(str(desktop_entry.menu_entry_path()))
+        if self.desktop_checkbox.isChecked() and self.desktop_checkbox.isEnabled():
+            if desktop_entry.create_desktop_shortcut():
+                created.append(str(desktop_entry.desktop_entry_path()))
             else:
-                errors.append(message)
+                errors.append(str(desktop_entry.desktop_entry_path()))
 
-        if created_files and not errors:
-            QMessageBox.information(
-                self,
-                "Success",
-                f"✅ Desktop entry created successfully!\n\n"
-                f"Created:\n" + "\n".join(f"• {f}" for f in created_files)
-            )
+        desktop_entry.refresh_menu_cache()
+
+        if created and not errors:
+            QMessageBox.information(self, "Desktop Entry", "Created:\n" + "\n".join(created))
             self.accept()
-        elif created_files and errors:
+        elif created and errors:
             QMessageBox.warning(
                 self,
-                "Partial Success",
-                f"⚠️ Some entries were created with issues:\n\n"
-                f"✅ Created:\n" + "\n".join(f"• {f}" for f in created_files) +
-                f"\n\n❌ Errors:\n" + "\n".join(f"• {e}" for e in errors)
+                "Desktop Entry",
+                "Created:\n" + "\n".join(created) + "\n\nNot created:\n" + "\n".join(errors),
             )
-            self.accept()
         elif errors:
             QMessageBox.critical(
-                self,
-                "Error",
-                f"❌ Failed to create desktop entries:\n\n" + "\n".join(f"• {e}" for e in errors)
+                self, "Desktop Entry", "Nothing was created:\n" + "\n".join(errors)
             )
 
-    def create_app_menu_entry(self):
-        try:
-            desktop_dir = os.path.expanduser("~/.local/share/applications")
-            os.makedirs(desktop_dir, exist_ok=True)
-
-            desktop_file = os.path.join(desktop_dir, "smart-2fa-manager.desktop")
-
-            content = self.generate_desktop_content()
-
-            with open(desktop_file, 'w', encoding='utf-8') as f:
-                f.write(content)
-
-            os.chmod(desktop_file, 0o755)
-
-            return True, desktop_file
-
-        except Exception as e:
-            return False, str(e)
-
-    def create_desktop_shortcut(self):
-        try:
-            desktop_dir = os.path.expanduser("~/Desktop")
-            os.makedirs(desktop_dir, exist_ok=True)
-
-            desktop_file = os.path.join(desktop_dir, "smart-2fa-manager.desktop")
-
-            content = self.generate_desktop_content()
-
-            with open(desktop_file, 'w', encoding='utf-8') as f:
-                f.write(content)
-
-            os.chmod(desktop_file, 0o755)
-
-            return True, desktop_file
-
-        except Exception as e:
-            return False, str(e)
-
-    def generate_desktop_content(self):
-        python_exec = sys.executable
-
-        exec_line = f'"{python_exec}" "{self.app_path}"'
-
-        content = f"""[Desktop Entry]
-Version={ver}
-Type=Application
-Name={self.app_name}
-Comment=Offline, independent TOTP 2FA manager for Linux with graphical interface.
-Exec={exec_line}
-Icon={self.icon_path if self.icon_path else 'system-run'}
-Terminal=false
-Categories=Utility;Security;
-StartupNotify=true
-Keywords=manager;security;encryption;two-factor;
-"""
-        return content
+    def remove_entries(self) -> None:
+        existing = desktop_entry.existing_entries()
+        if not existing:
+            QMessageBox.information(self, "Desktop Entry", "Nothing to remove.")
+            return
+        answer = QMessageBox.question(
+            self,
+            "Remove entries",
+            "Remove these files?\n" + "\n".join(str(item) for item in existing),
+            QMessageBox.Yes | QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return
+        removed = [str(item) for item in existing if desktop_entry.remove_entry(item)]
+        desktop_entry.refresh_menu_cache()
+        QMessageBox.information(
+            self,
+            "Desktop Entry",
+            "Removed:\n" + "\n".join(removed) if removed else "No file was removed.",
+        )
+        self.accept()
