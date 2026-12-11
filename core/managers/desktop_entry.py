@@ -16,7 +16,10 @@ APP_NAME = "Smart 2FA Manager"
 APP_COMMENT = "Offline TOTP manager with a local encrypted store"
 APP_CATEGORIES = "Utility;Security;"
 GENERATED_FIELD = "X-Smart-2FA-Manager-Generated"
-ICON_THEME_NAME = "smart-2fa-manager"
+FALLBACK_THEME_ICON = "applications-utilities"
+
+# project root for the installed layout: <root>/core/managers/desktop_entry.py
+PROJECT_DEPTH = 3
 
 
 def is_supported() -> bool:
@@ -66,17 +69,44 @@ def desktop_entry_path() -> Path:
 
 
 def project_root() -> Path:
-    return Path(__file__).resolve().parent.parent
+    return Path(__file__).resolve().parents[PROJECT_DEPTH - 1]
+
+
+def entry_point() -> Path:
+    return project_root() / "app.py"
+
+
+def source_icon_path() -> Path:
+    return project_root() / "data" / "icons" / "icon.png"
+
+
+def write_generated_icon(target: Path) -> bool:
+    if target.exists():
+        return True
+    try:
+        from core.ui.icons import write_icon_file
+
+        return write_icon_file(target, 512)
+    except Exception:
+        return False
 
 
 def icon_path() -> str:
     installed = installed_icon_path()
-    if installed.exists():
+    if installed.is_file():
         return str(installed)
-    source = project_root() / "data" / "icons" / "icon.png"
-    if source.exists():
+    source = source_icon_path()
+    if source.is_file():
         return str(source)
-    return ICON_THEME_NAME
+    if write_generated_icon(installed):
+        return str(installed)
+    return FALLBACK_THEME_ICON
+
+
+def quote_argument(value: str) -> str:
+    if any(character in value for character in " \t\"'"):
+        return '"' + value.replace('"', '\\"') + '"'
+    return value
 
 
 def launcher_command() -> str:
@@ -86,11 +116,12 @@ def launcher_command() -> str:
         script = script.resolve()
     except OSError:
         pass
-    if script.suffix == ".py" and script.exists():
-        return f"{executable} {script}"
-    if script.name == APP_ID and script.exists():
-        return str(script)
-    return f"{executable} -m core"
+    if script.name == "app.py" and script.is_file():
+        return f"{quote_argument(str(executable))} {quote_argument(str(script))}"
+    entry = entry_point()
+    if entry.is_file():
+        return f"{quote_argument(str(executable))} {quote_argument(str(entry))}"
+    return f"{quote_argument(str(executable))} -m core"
 
 
 def render_entry(exec_command: str, icon: str, hidden: bool = False) -> str:
