@@ -6,7 +6,7 @@
 # ==============================================================
 from PyQt5.QtWidgets import QDialog, QGridLayout, QLabel, QLineEdit, QVBoxLayout
 
-from core.ui.widgets import make_button
+from core.ui.widgets import make_button, make_muted_label
 
 
 class UnlockDialog(QDialog):
