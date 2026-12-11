@@ -5,6 +5,6 @@
 # License: BSD 3-Clause
 # ==============================================================
 """Offline, independent TOTP 2FA manager for Linux with graphical interface."""
-__version__ = "v1.3.0"
+__version__ = "v1.3.1"
 __author__ = "Alexander Suvorov"
 __all__ = ['__version__', '__author__']
