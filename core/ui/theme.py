@@ -212,28 +212,6 @@ class ModernStyle:
                 padding: 0;
                 font-size: 12px;
             }}
-            QTextBrowser h1 {{ color: {c['selection']}; font-size: 22px; }}
-            QTextBrowser h2 {{
-                color: {c['accent_green']};
-                font-size: 17px;
-                border-bottom: 1px solid {c['border']};
-                padding-bottom: 4px;
-            }}
-            QTextBrowser h3 {{ color: {c['fg_light']}; font-size: 14px; }}
-            QTextBrowser code {{
-                background-color: {c['bg_dark']};
-                padding: 2px 5px;
-                border-radius: 3px;
-                font-family: {cls.MONOSPACE_FAMILY};
-            }}
-            QTextBrowser table {{ border: 1px solid {c['border']}; }}
-            QTextBrowser ul, QTextBrowser ol {{ margin-left: 24px; padding-left: 12px; }}
-            QTextBrowser th {{
-                background-color: {c['bg_light']};
-                color: {c['fg_light']};
-                padding: 5px;
-            }}
-            QTextBrowser td {{ padding: 5px; border: 1px solid {c['border']}; }}
         """
 
     @classmethod

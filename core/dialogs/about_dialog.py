@@ -10,7 +10,13 @@ from typing import Optional
 from PyQt5.QtWidgets import QWidget
 
 from core import __version__
-from core.ui.documents import DocumentDialog, MarkdownDocument
+from core.ui.documents import (
+    DocumentDialog,
+    MarkdownDocument,
+    bullet_list,
+    definition_table,
+    section_heading,
+)
 from core.ui.theme import ThemeManager
 
 APP_NAME = "Smart 2FA Manager"
@@ -132,8 +138,6 @@ virtual environment under `~/.local/share/smart-2fa-manager/venv`.
 - Names follow one rule everywhere: lower case with underscores instead of
   spaces. The desktop, bash, Python CLI and Android clients share it, so a
   renamed service stays portable.
-- Names are normalized to lower case with underscores instead of spaces, the
-  same rule as the other clients of the ecosystem.
 - `Refresh now` regenerates every code immediately; it is not required, because
   the codes are regenerated on every window boundary anyway.
 - The `Backup` window lists the encrypted backups with creation time and size
@@ -168,51 +172,27 @@ class AboutContent:
             <code>oathtool</code> from secrets stored in a GPG-encrypted file shared with
             the bash, Python CLI and Android clients of the same ecosystem.
         </p>
-        <h3 style="color: {colors['accent_green']}; font-size: 14px;">Capabilities</h3>
-        <ul style="color: {colors['fg_light']};">
-            <li>Local TOTP generation for an unlimited number of services</li>
-            <li>AES256 GPG symmetric storage in <code>~/.2fa/secrets.gpg</code></li>
-            <li>Encrypted backups with restore to a new master password</li>
-            <li>QR code export in <code>otpauth</code> format</li>
-            <li>Light, dark and system themes</li>
-            <li>Desktop entry, launcher and application menu integration</li>
-        </ul>
-        <h3 style="color: {colors['accent_green']}; font-size: 14px;">Environment</h3>
-        <table cellspacing="0" cellpadding="4" width="100%"
-               style="border: 1px solid {colors['border']};">
-            <tr>
-                <td style="color: {colors['fg_medium']}; width: 38%;">Language</td>
-                <td style="color: {colors['fg_light']};">Python 3.9 or newer</td>
-            </tr>
-            <tr>
-                <td style="color: {colors['fg_medium']};">Interface</td>
-                <td style="color: {colors['fg_light']};">PyQt5 5.15</td>
-            </tr>
-            <tr>
-                <td style="color: {colors['fg_medium']};">Cryptography</td>
-                <td style="color: {colors['fg_light']};">GnuPG, AES256 symmetric, S2K iterated and salted</td>
-            </tr>
-            <tr>
-                <td style="color: {colors['fg_medium']};">TOTP</td>
-                <td style="color: {colors['fg_light']};">oathtool, RFC 6238, 30 s window, 6 digits</td>
-            </tr>
-            <tr>
-                <td style="color: {colors['fg_medium']};">Network</td>
-                <td style="color: {colors['fg_light']};">Not used</td>
-            </tr>
-            <tr>
-                <td style="color: {colors['fg_medium']};">Repository</td>
-                <td style="color: {colors['fg_light']};">{html.escape(REPO_URL)}</td>
-            </tr>
-            <tr>
-                <td style="color: {colors['fg_medium']};">Website</td>
-                <td style="color: {colors['fg_light']};">
-                    <a href="{html.escape(SITE_URL)}"
-                       style="color: {colors['selection']};">{html.escape(SITE_URL)}</a>
-                </td>
-            </tr>
-        </table>
-        <h3 style="color: {colors['accent_green']}; font-size: 14px;">Author</h3>
+        {section_heading("Capabilities", 3)}
+        {bullet_list([
+            "Local TOTP generation for an unlimited number of services",
+            "AES256 GPG symmetric storage in `~/.2fa/secrets.gpg`",
+            "Encrypted backups with restore to a new master password",
+            "QR code export in `otpauth` format",
+            "Light, dark and system themes",
+            "Desktop entry, launcher and application menu integration",
+        ])}
+        {section_heading("Environment", 3)}
+        {definition_table([
+            ("Language", "Python 3.9 or newer"),
+            ("Interface", "PyQt5 5.15"),
+            ("Cryptography", "GnuPG, AES256 symmetric, S2K iterated and salted"),
+            ("TOTP", "oathtool, RFC 6238, 30 s window, 6 digits"),
+            ("Network", "Not used"),
+            ("Repository", REPO_URL),
+            ("Website", f'<a href="{SITE_URL}" style="color: {colors["selection"]};">'
+                        f"{SITE_URL}</a>"),
+        ], raw_values=True)}
+        {section_heading("Author", 3)}
         <p style="color: {colors['fg_light']};">
             <a href="{html.escape(AUTHOR_URL)}"
                style="color: {colors['selection']};">{author}</a>
