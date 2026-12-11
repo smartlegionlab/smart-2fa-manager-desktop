@@ -32,50 +32,53 @@ def render(size: int) -> QPixmap:
     painter.setBrush(QColor(TILE_COLOR))
     painter.drawRoundedRect(QRectF(0.0, 0.0, float(size), float(size)), radius, radius)
 
-    body_width = size * 0.62
-    body_height = size * 0.44
+    body_width = size * 0.58
+    body_height = size * 0.42
     body_left = (size - body_width) / 2.0
-    body_top = size * 0.435
+    body_top = size * 0.49
     body_radius = size * 0.06
     painter.setBrush(QColor(LOCK_COLOR))
     painter.drawRoundedRect(
         QRectF(body_left, body_top, body_width, body_height), body_radius, body_radius
     )
 
-    shackle_width = body_width * 0.62
-    shackle_left = (size - shackle_width) / 2.0
-    shackle_thickness = max(1.6, size * 0.088)
-    shackle_arc_height = shackle_width * 1.06
-    shackle_top = body_top - shackle_arc_height / 2.0 - size * 0.075
-    painter.setPen(Qt.NoPen)
-    painter.setBrush(Qt.NoBrush)
-    shackle_pen = QPen(QColor(LOCK_COLOR))
-    shackle_pen.setWidthF(shackle_thickness)
-    shackle_pen.setCapStyle(Qt.FlatCap)
-    shackle_pen.setJoinStyle(Qt.RoundJoin)
-    painter.setPen(shackle_pen)
-    arc_rect = QRectF(
-        shackle_left,
-        shackle_top,
-        shackle_width,
-        shackle_arc_height,
-    )
-    painter.drawArc(arc_rect, 0, 180 * 16)
-    straight_top = shackle_top + shackle_arc_height / 2.0
+    shackle_width = body_width * 0.50
+    shackle_thickness = max(1.6, size * 0.078)
+    center_x = size / 2.0
     half = shackle_thickness / 2.0
-    painter.drawLine(
-        QPointF(shackle_left + half, straight_top),
-        QPointF(shackle_left + half, body_top + size * 0.01),
+    outer_rect = QRectF(
+        center_x - shackle_width / 2.0,
+        size * 0.145,
+        shackle_width,
+        shackle_width,
     )
-    painter.drawLine(
-        QPointF(shackle_left + shackle_width - half, straight_top),
-        QPointF(shackle_left + shackle_width - half, body_top + size * 0.01),
+    inner_radius = shackle_width / 2.0 - shackle_thickness
+    inner_rect = QRectF(
+        center_x - inner_radius,
+        size * 0.145 + shackle_width / 2.0 - inner_radius,
+        inner_radius * 2.0,
+        inner_radius * 2.0,
     )
+    bottom = body_top + size * 0.02
+
+    path = QPainterPath()
+    path.arcMoveTo(outer_rect, 180)
+    path.arcTo(outer_rect, 180, -180)
+    path.lineTo(center_x + shackle_width / 2.0, bottom)
+    path.lineTo(center_x + shackle_width / 2.0 - shackle_thickness, bottom)
+    path.arcTo(inner_rect, 0, 180)
+    path.lineTo(center_x - shackle_width / 2.0 + shackle_thickness, bottom)
+    path.lineTo(center_x - shackle_width / 2.0, bottom)
+    path.closeSubpath()
+
+    painter.setPen(Qt.NoPen)
+    painter.setBrush(QColor(LOCK_COLOR))
+    painter.drawPath(path)
 
     font = QFont("DejaVu Sans Mono")
     font.setStyleHint(QFont.Monospace)
     font.setBold(True)
-    font.setPixelSize(max(3, int(body_height * 0.33)))
+    font.setPixelSize(max(3, int(body_height * 0.36)))
     font.setLetterSpacing(QFont.PercentageSpacing, 92)
     painter.setFont(font)
     painter.setPen(QColor(CODE_COLOR))
