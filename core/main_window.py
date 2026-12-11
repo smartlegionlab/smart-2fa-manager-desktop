@@ -29,7 +29,6 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QFont
 
-from core import __version__
 from core.dialogs.about_dialog import about_dialog, help_dialog
 from core.dialogs.add_service_dialog import AddServiceDialog
 from core.dialogs.backup_dialog import BackupDialog
@@ -67,7 +66,7 @@ class MainWindow(QMainWindow):
         self._code_dialog: Optional[GetCodeDialog] = None
         self._code_dialog_service: Optional[str] = None
 
-        self.setWindowTitle(f"Smart 2FA Manager {__version__}")
+        self.setWindowTitle("Smart 2FA Manager")
         self.setWindowIcon(app_icon())
         self.resize(940, 620)
         self.setMinimumSize(780, 520)
@@ -98,7 +97,6 @@ class MainWindow(QMainWindow):
         title.setStyleSheet(f"QLabel {{ color: {ModernStyle.PRIMARY}; }}")
         header.addWidget(title)
 
-        header.addWidget(make_muted_label(__version__))
         header.addStretch(1)
 
         self.status_dot = QFrame()
@@ -546,13 +544,24 @@ class MainWindow(QMainWindow):
         dialog = AddServiceDialog(self, service, secret, title=f"Edit {service}")
         if dialog.exec_() != QDialog.Accepted:
             return
-        _name, updated_secret = dialog.get_values()
-        self.secrets[service] = updated_secret
+        updated_name, updated_secret = dialog.get_values()
+        if updated_name != service and updated_name in self.secrets:
+            QMessageBox.warning(
+                self,
+                "Service exists",
+                f"{updated_name} already exists. Choose another name.",
+            )
+            return
+        if updated_name != service:
+            del self.secrets[service]
+        self.secrets[updated_name] = updated_secret
         if not self.totp_manager.save_secrets(self.secrets):
             QMessageBox.critical(self, "Storage", "The secret store could not be saved.")
             return
+        self.build_table()
         self.refresh_codes()
-        self.statusBar().showMessage(f"{service} updated", 3000)
+        self.select_service(updated_name)
+        self.statusBar().showMessage(f"{updated_name} updated", 3000)
 
     def delete_service(self, service: str) -> None:
         if service not in self.secrets:

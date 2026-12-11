@@ -36,6 +36,7 @@ open network connections at any point.
 - Add a service: enter a name and the base32 secret shown by the provider.
 - The code column refreshes automatically on every new 30 second window.
 - Copy the code with the row button, `Ctrl+C` or the code dialog.
+- `Edit` changes the name, the secret or both. Renaming keeps the secret.
 - Lock the storage with `Ctrl+L` when leaving the computer.
 
 # Storage
@@ -122,6 +123,18 @@ virtual environment under `~/.local/share/smart-2fa-manager/venv`.
 | `Ctrl+E` | Exit |
 | `Ctrl+/` | This help |
 | `F1` | About |
+
+# Daily use
+
+- `Edit` opens the same dialog as `Add service`. The name field is editable, so a
+  service can be renamed without losing its secret. A name that already belongs
+  to another service is rejected.
+- Names are normalized to lower case with underscores instead of spaces, the
+  same rule as the other clients of the ecosystem.
+- `Refresh now` regenerates every code immediately; it is not required, because
+  the codes are regenerated on every window boundary anyway.
+- The `Backup` window lists the encrypted backups with creation time and size
+  and allows deleting obsolete files.
 
 # Troubleshooting
 

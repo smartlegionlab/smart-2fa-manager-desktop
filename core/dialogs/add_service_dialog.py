@@ -38,7 +38,7 @@ class AddServiceDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(title)
         self.setMinimumWidth(480)
-        self._locked_service = bool(service)
+        self._original_service = service
 
         layout = QVBoxLayout(self)
         layout.setSpacing(12)
@@ -50,7 +50,6 @@ class AddServiceDialog(QDialog):
         grid.addWidget(QLabel("Name"), 0, 0)
         self.service_input = QLineEdit(service)
         self.service_input.setPlaceholderText("github, google, aws")
-        self.service_input.setReadOnly(self._locked_service)
         grid.addWidget(self.service_input, 0, 1)
 
         grid.addWidget(QLabel("Secret"), 1, 0)
@@ -61,8 +60,9 @@ class AddServiceDialog(QDialog):
         layout.addWidget(group)
 
         hint = QLabel(
-            "The secret is case insensitive and spaces are removed. A full "
-            "otpauth:// URI can be pasted into the secret field."
+            "The name is lowercased and spaces become underscores. The secret is "
+            "case insensitive and spaces are removed. A full otpauth:// URI can be "
+            "pasted into the secret field."
         )
         hint.setObjectName("muted")
         hint.setWordWrap(True)
@@ -105,3 +105,6 @@ class AddServiceDialog(QDialog):
 
     def get_values(self) -> Tuple[str, str]:
         return self.read_values()
+
+    def original_service(self) -> str:
+        return self._original_service

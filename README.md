@@ -1,4 +1,4 @@
-# Smart 2FA Manager (Desktop) <sup>v1.2.0</sup>
+# Smart 2FA Manager (Desktop)
 
 **Offline, independent TOTP 2FA manager for Linux with graphical interface.**
 
@@ -111,7 +111,8 @@ Pass `--yes` to skip the confirmation in a scripted run.
    `otpauth://` URI into the secret field.
 3. The code column refreshes automatically on every new 30 second window.
 4. Use the row buttons, `Ctrl+C` or the code dialog to copy a code.
-5. `Lock` (`Ctrl+L`) clears the decrypted secrets from memory.
+5. `Edit` changes the name, the secret or both. Renaming keeps the secret.
+6. `Lock` (`Ctrl+L`) clears the decrypted secrets from memory.
 
 ### Commands
 
@@ -130,8 +131,15 @@ Pass `--yes` to skip the confirmation in a scripted run.
 | `Copy` | Copy the current code to the clipboard |
 | `Code` | Show the code in a dialog with the remaining window time |
 | `QR` | Show the `otpauth` QR code and URI |
-| `Edit` | Replace the secret of the selected service |
+| `Edit` | Change the name and the secret of the selected service |
 | `Delete` | Remove the service from the store |
+
+### Service names
+
+Names are normalized to lower case, spaces become underscores. This is the same
+rule used by the bash, Python CLI and Android clients, so a renamed service stays
+portable between them. A rename keeps the secret and is rejected when the target
+name already exists.
 
 ### Keyboard shortcuts
 
