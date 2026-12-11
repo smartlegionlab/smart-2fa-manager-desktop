@@ -1,10 +1,6 @@
-# Smart 2FA Manager (Desktop) <sup>v1.1.5</sup>
-
----
+# Smart 2FA Manager (Desktop) <sup>v1.2.0</sup>
 
 **Offline, independent TOTP 2FA manager for Linux with graphical interface.**
-
----
 
 [![GitHub top language](https://img.shields.io/github/languages/top/smartlegionlab/smart-2fa-manager-desktop)](https://github.com/smartlegionlab/smart-2fa-manager-desktop)
 [![GitHub license](https://img.shields.io/github/license/smartlegionlab/smart-2fa-manager-desktop)](https://github.com/smartlegionlab/smart-2fa-manager-desktop/blob/master/LICENSE)
@@ -12,237 +8,246 @@
 [![GitHub stars](https://img.shields.io/github/stars/smartlegionlab/smart-2fa-manager-desktop?style=social)](https://github.com/smartlegionlab/smart-2fa-manager-desktop/stargazers)
 [![GitHub forks](https://img.shields.io/github/forks/smartlegionlab/smart-2fa-manager-desktop?style=social)](https://github.com/smartlegionlab/smart-2fa-manager-desktop/network/members)
 
----
-
-No cloud, no phone required. Store your secrets locally, generate codes, create encrypted backups, and sync with Google Authenticator via QR codes.
-
----
-
-## ⚠️ Disclaimer
+No cloud, no phone required. Secrets are stored locally, codes are generated
+offline, backups are encrypted, and secrets can be exported to Google
+Authenticator or any other RFC 6238 client through QR codes.
 
 **By using this software, you agree to the full disclaimer terms.**
 
-**Summary:** Software provided "AS IS" without warranty. You assume all risks.
-
-**Full legal disclaimer:** See [DISCLAIMER.md](DISCLAIMER.md)
-
----
+Software provided "AS IS" without warranty. You assume all risks. See
+[DISCLAIMER.md](DISCLAIMER.md).
 
 ## Interface
 
 ![Main Interface](https://github.com/smartlegionlab/smart-2fa-manager-desktop/raw/master/data/images/logo.png)
 
----
+## Architecture
+
+| Layer | Module | Responsibility |
+|-------|--------|----------------|
+| Entry point | `app.py` | Creates `QApplication`, applies the theme, opens the main window |
+| Window | `core/main_window.py` | Services table, code window timer, menu, shortcuts |
+| Secrets | `core/managers/totp_manager.py` | GPG store, backups, `oathtool` invocation |
+| Desktop | `core/managers/desktop_entry.py` | `.desktop` files, launcher command, icon path |
+| Theme | `core/ui/theme.py` | Palette, stylesheet, light/dark/system modes |
+| Widgets | `core/ui/widgets.py` | Buttons, statistics bar, section headers |
+| Icon | `core/ui/icons.py` | Vector icon rendered with `QPainter` at any size |
+| Documents | `core/ui/documents.py` | Markdown to HTML renderer, document dialog |
+| Dialogs | `core/dialogs/` | Init, unlock, add, code, QR, backup, restore, desktop entry |
 
 ## Installation
 
-### Dependencies
+### System dependencies
 
-System dependencies (install with system package manager):
-- python-pyqt5 (PyQt5) - REQUIRED for GUI
-- gpg (GNU Privacy Guard) - REQUIRED for encryption
-- oathtool (OATH Toolkit) - REQUIRED for TOTP codes
-- qrencode (optional) - OPTIONAL for QR codes
+| Package | Purpose | Installed by |
+|---------|---------|--------------|
+| `gpg` (GnuPG) | Encryption and decryption of `~/.2fa/secrets.gpg` | Distribution package manager |
+| `oathtool` (OATH Toolkit) | TOTP generation per RFC 6238 | Distribution package manager |
+| `qrencode` | QR code rendering, optional | Distribution package manager |
+| `PyQt5` | Graphical interface | `install.sh` into a virtual environment |
 
 ```bash
 # Arch Linux
-sudo pacman -S python-pyqt5 oath-toolkit gnupg qrencode
+sudo pacman -S gnupg oath-toolkit qrencode
 
 # Debian/Ubuntu
-sudo apt install python3-pyqt5 oathtool gpg qrencode
+sudo apt install gpg oathtool qrencode
 
 # Fedora/RHEL
-sudo dnf install python3-pyqt5 oathtool gnupg2 qrencode
+sudo dnf install gnupg2 oathtool qrencode
 ```
 
-### Setup
+`gpg`, `oathtool` and `qrencode` are standalone executables invoked as child
+processes. They are not Python packages and cannot be installed into a virtual
+environment. Qt itself is installed into the virtual environment, so the system
+Python does not need PyQt5.
 
-1. Clone repository:
-   ```bash
-   git clone https://github.com/smartlegionlab/smart-2fa-manager-desktop.git
-   cd smart-2fa-manager-desktop
-   ```
+### Installer
 
-2. Run:
-   ```bash
-   python app.py
-   ```
+```bash
+git clone https://github.com/smartlegionlab/smart-2fa-manager-desktop.git
+cd smart-2fa-manager-desktop
+./install.sh
+```
 
-3. Create desktop launcher (optional):
-   
-   Create file `~/Desktop/smart-2fa.sh`:
-   ```bash
-   #!/bin/bash
-   cd ~/smart-2fa-manager-desktop
-   python app.py
-   ```
-   
-   Make it executable:
-   ```bash
-   chmod +x ~/Desktop/smart-2fa.sh
-   ```
-   
-   Now double-click the script on your desktop to run the application.
+The installer performs these steps:
 
----
+1. Checks `python3` (3.9 or newer) and the system programs listed above.
+2. Copies the application to `~/.local/share/smart-2fa-manager`.
+3. Creates a virtual environment in `~/.local/share/smart-2fa-manager/venv`
+   and installs `requirements.txt` into it.
+4. Writes the launcher `~/.local/bin/smart-2fa-manager`.
+5. Generates `icon.png` and the menu entry
+   `~/.local/share/applications/smart-2fa-manager.desktop`.
+6. Optionally creates a desktop shortcut when
+   `SMART_2FA_CREATE_DESKTOP_SHORTCUT=1` is set before the run.
 
-Then in the GUI:
+Start the application with `smart-2fa-manager` or from the application menu.
 
-1. Initialize storage (create master password)
-2. Click "+ Add Service" to add a new service
-3. Enter service name (e.g., "github") and TOTP secret
-4. Click "Get" to see current code
-5. Click "QR" to scan with phone
-6. Use "Backup" to create encrypted backups
+### Manual run without the installer
 
----
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+QT_QPA_PLATFORM=offscreen .venv/bin/python -m core.managers.install .   # optional icon and menu entry
+.venv/bin/python app.py
+```
 
-## Commands (GUI)
+### Uninstall
 
-| Button             | Description                            |
-|--------------------|----------------------------------------|
-| `+ Add Service`    | Add a new TOTP service                 |
-| `🔄 Refresh Codes` | Manually refresh all codes             |
-| `💾 Backup`        | Create encrypted backup with timestamp |
-| `📂 Restore`       | Restore from encrypted backup          |
+```bash
+./uninstall.sh                # removes the application, launcher and menu entry
+./uninstall.sh --purge-data   # additionally removes ~/.2fa
+```
 
-### Table Actions
+The secret store `~/.2fa` is shared with the bash, Python CLI and Android
+clients, so `--purge-data` requires the word `DELETE` typed in the terminal.
+Pass `--yes` to skip the confirmation in a scripted run.
 
-| Button      | Description                   |
-|-------------|-------------------------------|
-| `📋 Copy`   | Copy TOTP code to clipboard   |
-| `🔑 Get`    | Show TOTP code in dialog      |
-| `📱 QR`     | Show QR code for phone import |
-| `🗑 Delete` | Delete service                |
+## Usage
 
----
+1. On first start, set a master password. It is not stored on disk.
+2. Add a service: enter a name and the base32 secret, or paste a complete
+   `otpauth://` URI into the secret field.
+3. The code column refreshes automatically on every new 30 second window.
+4. Use the row buttons, `Ctrl+C` or the code dialog to copy a code.
+5. `Lock` (`Ctrl+L`) clears the decrypted secrets from memory.
 
-### Desktop Integration (Linux)
+### Commands
 
-**Creating Application Shortcuts:**
+| Button | Description |
+|--------|-------------|
+| `Add service` | Add a new TOTP service |
+| `Refresh now` | Regenerate all codes immediately |
+| `Lock` | Clear the decrypted store from memory |
+| `Backup` | Open the backup window: create, list and delete encrypted backups |
+| `Restore` | Restore the store from an encrypted backup |
 
-The application allows you to create desktop entries directly from the menu:
+### Table actions
 
-1. **Go to File → Create Desktop Entry**
-2. **Choose locations:**
-   - ✓ Application Menu (`~/.local/share/applications/`) - adds to system app menu
-   - □ Desktop (`~/Desktop/`) - creates shortcut on desktop
-3. **Click "Create Entry"**
+| Button | Description |
+|--------|-------------|
+| `Copy` | Copy the current code to the clipboard |
+| `Code` | Show the code in a dialog with the remaining window time |
+| `QR` | Show the `otpauth` QR code and URI |
+| `Edit` | Replace the secret of the selected service |
+| `Delete` | Remove the service from the store |
 
-**What happens:**
-- Creates `.desktop` file(s) with proper configuration
-- Sets executable permissions automatically
-- Uses application icon if available
+### Keyboard shortcuts
 
-**After creation:**
-- **Application Menu**: Log out and back in (or restart desktop) for entry to appear
-- **Desktop shortcut**: May show "Unsecured Application Launcher" warning
-  - Right-click on shortcut → "Allow Launching" or "Trust"
-  - This is a one-time security confirmation
+| Shortcut | Action |
+|----------|--------|
+| `Ctrl+N` | Add service |
+| `Ctrl+R`, `F5` | Refresh all codes |
+| `Ctrl+C` | Copy the code of the selected row |
+| `Ctrl+G` | Open the code dialog |
+| `Ctrl+Q` | Show the QR code |
+| `Del` | Delete the selected service |
+| `Ctrl+B` | Backups |
+| `Ctrl+Shift+R` | Restore from a backup |
+| `Ctrl+L` | Lock the storage |
+| `Ctrl+E` | Exit |
+| `Ctrl+/` | Help |
+| `F1` | About |
 
-**Note:** This feature is only available on Linux systems with desktop environments that support `.desktop` files (GNOME, KDE, XFCE, etc.).
+## Desktop integration
 
----
+`File -> Desktop Integration` writes and removes `.desktop` files from inside
+the application:
 
-## Keyboard Shortcuts
+- **Application menu**: `~/.local/share/applications/smart-2fa-manager.desktop`
+- **Desktop**: `<desktop directory>/smart-2fa-manager.desktop`
+- Every file created this way contains `X-Smart-2FA-Manager-Generated=true` and
+  is removed by `uninstall.sh`.
+- After the menu entry is written, the application runs
+  `update-desktop-database` when the tool is available.
+- On GNOME the desktop shortcut must be trusted once: right click the file and
+  choose `Allow Launching`. The file mode is `755`.
 
-### Global Shortcuts
-
-| Shortcut   | Action                  |
-|------------|-------------------------|
-| `Ctrl + L` | Lock storage            |
-| `Ctrl + E` | Exit application        |
-| `F1`       | Show About dialog       |
-| `Ctrl + /` | Show Keyboard Shortcuts |
-
-### Services Shortcuts
-
-| Shortcut           | Action              |
-|--------------------|---------------------|
-| `Ctrl + N`         | Add new service     |
-| `Ctrl + R`         | Refresh all codes   |
-| `Ctrl + B`         | Create backup       |
-| `Ctrl + Shift + R` | Restore from backup |
-
-### Table Actions (when row selected)
-
-| Shortcut   | Action                 |
-|------------|------------------------|
-| `Ctrl + C` | Copy code to clipboard |
-| `Ctrl + G` | Show code in dialog    |
-| `Ctrl + Q` | Show QR code dialog    |
-| `Del`      | Delete service         |
-
----
-
-## File Structure
+## Storage
 
 ```
 ~/.2fa/
-├── secrets.gpg          # Encrypted master storage
+├── secrets.gpg                    # encrypted store, mode 600
 └── backups/
-    └── secrets.2026-04-06_14-30-00.gpg
+    └── secrets.2026-04-06_14-30-00.gpg   # encrypted backup, mode 600
 ```
 
-**Compatible with bash and Python CLI versions!**
+The directory `~/.2fa` has mode `700`, the files have mode `600`.
 
----
+### Storage format
 
-## How It Works
+The plaintext content is a sorted list of `service:secret` lines:
 
-- **Secrets are stored locally** in `~/.2fa/secrets.gpg` (AES-256 encrypted with GPG)
-- **No internet connection required** - codes generated locally using `oathtool`
-- **Backups are encrypted** with the same password
-- **QR codes** let you import secrets into Google Authenticator / Aegis
-- **Lost your phone?** Just re-scan QR codes from your Linux machine
+```
+aws:JBSWY3DPEHPK3PXP
+github:GEZDGNBVGY3TQOJQ
+```
 
----
-
-## Security Notes
-
-- Your GPG password is never stored
-- Backup files are encrypted with the same password
-- Lock storage when leaving your computer (`Ctrl + L`)
-- Keep backups in a safe place (encrypted USB drive, offline storage)
-
----
-
-## Migration from CLI Version
-
-Your existing `~/.2fa/secrets.gpg` file works **without additional settings** in other versions of this ecosystem!
-
-### Ecosystem
-
-- **Bash version:** [smart-2fa-manager-bash](https://github.com/smartlegionlab/smart-2fa-manager-bash)
-- **Python CLI:** [smart-2fa-manager-cli](https://github.com/smartlegionlab/smart-2fa-manager-cli)
-- **Android/Mobile:** [smart-2fa-manager-android](https://github.com/smartlegionlab/smart-2fa-manager-android)
+The file is produced by:
 
 ```bash
-# Just run GUI - it will detect existing storage
-python app.py
-# Enter your existing password
+gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+    --no-tty --symmetric --cipher-algo AES256 \
+    --output ~/.2fa/secrets.gpg
 ```
 
----
+The result is a standard OpenPGP container: a symmetric key packet with an
+iterated and salted S2K specifier and an AES256 encrypted data packet protected
+with an MDC. The format does not depend on this application. A store created by
+the desktop client opens in the bash, Python CLI and Android clients of the
+ecosystem, and vice versa, without conversion.
 
-## Author & Repository
+The passphrase is written to the standard input of `gpg`
+(`--passphrase-fd 0`) and never appears in the process argument list, so it
+cannot be read from `/proc/<pid>/cmdline` by other local processes. The
+`--pinentry-mode loopback` option prevents `gpg` from starting an external
+pinentry agent in a graphical session.
+
+## How it works
+
+- Codes are generated by `oathtool --totp -b <secret>`: HMAC-based TOTP per
+  RFC 6238, 30 second period, 6 digits, base32 secret.
+- A `QTimer` with a 250 ms interval updates only the countdown. Codes are
+  regenerated once per 30 second window, not on every tick.
+- Every change of the service list rewrites the whole encrypted store.
+- Backups are immutable files with a timestamp in the name. Restore decrypts a
+  selected backup and re-encrypts the store with the password typed in the
+  dialog, which allows a password change by restoring with a new one.
+- No network connection is opened at any point.
+
+## Security notes
+
+- The master password is not written to disk. It is kept in memory for the
+  lifetime of the unlocked window and cleared on lock and on exit.
+- The decrypted store exists in memory only while the window is unlocked.
+- `~/.2fa` is created with mode `700`; `secrets.gpg` and every backup are
+  written with mode `600`.
+- The passphrase is passed through a pipe, not through the argument list.
+- Clipboard content is not cleared automatically; treat the clipboard as public.
+- A forgotten master password cannot be recovered. Keep an encrypted backup in
+  a separate location.
+
+## Ecosystem
+
+- **Bash:** [smart-2fa-manager-bash](https://github.com/smartlegionlab/smart-2fa-manager-bash)
+- **Python CLI:** [smart-2fa-manager-cli](https://github.com/smartlegionlab/smart-2fa-manager-cli)
+- **Android:** [smart-2fa-manager-android](https://github.com/smartlegionlab/smart-2fa-manager-android)
+
+Migration between the clients requires no conversion: point the client at the
+existing `~/.2fa/secrets.gpg` and enter the same master password.
+
+## Requirements
+
+- Linux with a desktop environment that supports `.desktop` files
+- Python 3.9 or newer
+- PyQt5 5.15 (installed into the virtual environment)
+- GnuPG 2.x
+- OATH Toolkit (`oathtool`)
+- qrencode (optional)
+
+## Author and repository
 
 - **Author:** [@smartlegionlab](https://github.com/smartlegionlab/)
 - **Repository:** [smartlegionlab/smart-2fa-manager-desktop](https://github.com/smartlegionlab/smart-2fa-manager-desktop)
 - **License:** [BSD 3-Clause](LICENSE)
-
----
-
-## Requirements
-
-- Python 3.6+
-- PyQt5
-- GPG (GNU Privacy Guard)
-- oathtool (OATH Toolkit)
-- qrencode (optional, for QR codes)
-
----
-
-## License
-
-[BSD 3-Clause License](LICENSE) - Copyright (c) 2026, [Alexander Suvorov](https://github.com/smartlegionlab)
