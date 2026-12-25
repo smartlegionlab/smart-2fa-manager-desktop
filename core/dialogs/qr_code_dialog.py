@@ -6,11 +6,11 @@
 # ==============================================================
 import subprocess
 from typing import Optional
+from urllib.parse import quote
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QFont, QImage, QPixmap
 from PyQt5.QtWidgets import (
-    QApplication,
     QDialog,
     QGridLayout,
     QGroupBox,
@@ -20,20 +20,26 @@ from PyQt5.QtWidgets import (
 )
 
 from core.ui.theme import ModernStyle, ThemeManager
-from core.ui.widgets import make_button
+from core.ui.widgets import copy_sensitive, make_button
+
+QR_TIMEOUT_SECONDS = 10
 
 
 def build_uri(service: str, secret: str) -> str:
-    return f"otpauth://totp/{service}?secret={secret}&issuer=Smart2FA"
+    label = quote(service, safe="")
+    issuer = quote("Smart2FA", safe="")
+    return f"otpauth://totp/{label}?secret={quote(secret, safe='')}&issuer={issuer}"
 
 
 def render_qr(text: str) -> Optional[QImage]:
     try:
         result = subprocess.run(
-            ["qrencode", "-t", "PNG", "-s", "8", "-m", "2", "-o", "-", text],
+            ["qrencode", "-t", "PNG", "-s", "8", "-m", "2", "-o", "-"],
+            input=text.encode("utf-8"),
             capture_output=True,
+            timeout=QR_TIMEOUT_SECONDS,
         )
-    except FileNotFoundError:
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
         return None
     if result.returncode != 0 or not result.stdout:
         return None
@@ -106,7 +112,7 @@ class QRCodeDialog(QDialog):
         layout.addLayout(buttons)
 
     def copy_secret(self) -> None:
-        QApplication.clipboard().setText(self._secret)
+        copy_sensitive(self._secret)
 
     def copy_uri(self) -> None:
-        QApplication.clipboard().setText(self._uri)
+        copy_sensitive(self._uri)
