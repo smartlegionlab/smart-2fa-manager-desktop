@@ -1,4 +1,4 @@
-# Smart 2FA Manager (Desktop) <sup>v1.4.0</sup>
+# Smart 2FA Manager (Desktop)
 
 **Offline, independent TOTP 2FA manager for Linux with graphical interface.**
 
@@ -23,29 +23,29 @@ Software provided "AS IS" without warranty. You assume all risks. See
 
 ## Architecture
 
-| Layer | Module | Responsibility |
-|-------|--------|----------------|
-| Entry point | `app.py` | Creates `QApplication`, applies the theme, opens the main window |
-| Window | `core/main_window.py` | Services table, code window timer, menu, shortcuts |
-| Secrets | `core/managers/totp_manager.py` | GPG store, backups, `oathtool` invocation |
-| Unlock guard | `core/managers/unlock_guard.py` | Failed-attempt counter, cooldown, persisted state |
-| Desktop | `core/managers/desktop_entry.py` | `.desktop` files, launcher command, icon path |
-| Theme | `core/ui/theme.py` | Palette, stylesheet, light/dark/system modes |
-| Widgets | `core/ui/widgets.py` | Buttons, statistics bar, section headers |
-| Icon | `core/ui/icons.py` | Vector icon rendered with `QPainter` at any size |
-| Documents | `core/ui/documents.py` | Markdown to HTML renderer, document dialog |
-| Dialogs | `core/dialogs/` | Init, unlock, add, code, QR, backup, restore, desktop entry |
+| Layer        | Module                           | Responsibility                                                   |
+|--------------|----------------------------------|------------------------------------------------------------------|
+| Entry point  | `app.py`                         | Creates `QApplication`, applies the theme, opens the main window |
+| Window       | `core/main_window.py`            | Services table, code window timer, menu, shortcuts               |
+| Secrets      | `core/managers/totp_manager.py`  | GPG store, backups, `oathtool` invocation                        |
+| Unlock guard | `core/managers/unlock_guard.py`  | Failed-attempt counter, cooldown, persisted state                |
+| Desktop      | `core/managers/desktop_entry.py` | `.desktop` files, launcher command, icon path                    |
+| Theme        | `core/ui/theme.py`               | Palette, stylesheet, light/dark/system modes                     |
+| Widgets      | `core/ui/widgets.py`             | Buttons, statistics bar, section headers                         |
+| Icon         | `core/ui/icons.py`               | Vector icon rendered with `QPainter` at any size                 |
+| Documents    | `core/ui/documents.py`           | Markdown to HTML renderer, document dialog                       |
+| Dialogs      | `core/dialogs/`                  | Init, unlock, add, code, QR, backup, restore, desktop entry      |
 
 ## Installation
 
 ### System dependencies
 
-| Package | Purpose | Installed by |
-|---------|---------|--------------|
-| `gpg` (GnuPG) | Encryption and decryption of `~/.2fa/secrets.gpg` | Distribution package manager |
-| `oathtool` (OATH Toolkit) | TOTP generation per RFC 6238 | Distribution package manager |
-| `qrencode` | QR code rendering, optional | Distribution package manager |
-| `PyQt5` | Graphical interface | `install.sh` into a virtual environment |
+| Package                   | Purpose                                           | Installed by                            |
+|---------------------------|---------------------------------------------------|-----------------------------------------|
+| `gpg` (GnuPG)             | Encryption and decryption of `~/.2fa/secrets.gpg` | Distribution package manager            |
+| `oathtool` (OATH Toolkit) | TOTP generation per RFC 6238                      | Distribution package manager            |
+| `qrencode`                | QR code rendering, optional                       | Distribution package manager            |
+| `PyQt5`                   | Graphical interface                               | `install.sh` into a virtual environment |
 
 ```bash
 # Arch Linux
@@ -120,23 +120,23 @@ Pass `--yes` to skip the confirmation in a scripted run.
 
 ### Commands
 
-| Button | Description |
-|--------|-------------|
-| `Add service` | Add a new TOTP service |
-| `Refresh now` | Regenerate all codes immediately |
-| `Lock` | Clear the decrypted store from memory |
-| `Backup` | Open the backup window: create, list and delete encrypted backups |
-| `Restore` | Restore the store from an encrypted backup |
+| Button        | Description                                                       |
+|---------------|-------------------------------------------------------------------|
+| `Add service` | Add a new TOTP service                                            |
+| `Refresh now` | Regenerate all codes immediately                                  |
+| `Lock`        | Clear the decrypted store from memory                             |
+| `Backup`      | Open the backup window: create, list and delete encrypted backups |
+| `Restore`     | Restore the store from an encrypted backup                        |
 
 ### Table actions
 
-| Button | Description |
-|--------|-------------|
-| `Copy` | Copy the current code to the clipboard |
-| `Code` | Show the code in a dialog with the remaining window time |
-| `QR` | Show the `otpauth` QR code and URI |
-| `Edit` | Change the name and the secret of the selected service |
-| `Delete` | Remove the service from the store |
+| Button   | Description                                              |
+|----------|----------------------------------------------------------|
+| `Copy`   | Copy the current code to the clipboard                   |
+| `Code`   | Show the code in a dialog with the remaining window time |
+| `QR`     | Show the `otpauth` QR code and URI                       |
+| `Edit`   | Change the name and the secret of the selected service   |
+| `Delete` | Remove the service from the store                        |
 
 ### Service names
 
@@ -149,20 +149,20 @@ storage format uses `service:secret` lines. A colon inside an `otpauth://` label
 
 ### Keyboard shortcuts
 
-| Shortcut | Action |
-|----------|--------|
-| `Ctrl+N` | Add service |
-| `Ctrl+R`, `F5` | Refresh all codes |
-| `Ctrl+C` | Copy the code of the selected row |
-| `Ctrl+G` | Open the code dialog |
-| `Ctrl+Q` | Show the QR code |
-| `Del` | Delete the selected service |
-| `Ctrl+B` | Backups |
-| `Ctrl+Shift+R` | Restore from a backup |
-| `Ctrl+L` | Lock the storage |
-| `Ctrl+E` | Exit |
-| `Ctrl+/` | Help |
-| `F1` | About |
+| Shortcut       | Action                            |
+|----------------|-----------------------------------|
+| `Ctrl+N`       | Add service                       |
+| `Ctrl+R`, `F5` | Refresh all codes                 |
+| `Ctrl+C`       | Copy the code of the selected row |
+| `Ctrl+G`       | Open the code dialog              |
+| `Ctrl+Q`       | Show the QR code                  |
+| `Del`          | Delete the selected service       |
+| `Ctrl+B`       | Backups                           |
+| `Ctrl+Shift+R` | Restore from a backup             |
+| `Ctrl+L`       | Lock the storage                  |
+| `Ctrl+E`       | Exit                              |
+| `Ctrl+/`       | Help                              |
+| `F1`           | About                             |
 
 ## Desktop integration
 
