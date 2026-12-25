@@ -5,7 +5,8 @@
 # License: BSD 3-Clause
 # ==============================================================
 import re
-from typing import Optional, Tuple
+from typing import Tuple
+from urllib.parse import unquote
 
 from PyQt5.QtWidgets import (
     QDialog,
@@ -21,6 +22,7 @@ from core.ui.widgets import make_button
 
 OTPAUTH_PATTERN = re.compile(r"^otpauth://totp/([^?]+)\?.*?secret=([A-Za-z2-7]+)", re.IGNORECASE)
 BASE32_PATTERN = re.compile(r"^[A-Z2-7]+$")
+CONTROL_PATTERN = re.compile(r"[\x00-\x1f\x7f]")
 
 
 def normalize_service(value: str) -> str:
@@ -60,9 +62,9 @@ class AddServiceDialog(QDialog):
         layout.addWidget(group)
 
         hint = QLabel(
-            "The name is lowercased and spaces become underscores. The secret is "
-            "case insensitive and spaces are removed. A full otpauth:// URI can be "
-            "pasted into the secret field."
+            "The name is lowercased and spaces become underscores; ':' is not "
+            "allowed. The secret is case insensitive and spaces are removed. A "
+            "full otpauth:// URI can be pasted into the secret field."
         )
         hint.setObjectName("muted")
         hint.setWordWrap(True)
@@ -84,6 +86,13 @@ class AddServiceDialog(QDialog):
         if not service:
             QMessageBox.warning(self, "Service", "The service name cannot be empty.")
             return
+        if ":" in service or CONTROL_PATTERN.search(service):
+            QMessageBox.warning(
+                self,
+                "Service",
+                "The service name cannot contain ':' or control characters.",
+            )
+            return
         if len(secret) < 8 or not BASE32_PATTERN.match(secret):
             QMessageBox.warning(
                 self,
@@ -95,13 +104,15 @@ class AddServiceDialog(QDialog):
         self.accept()
 
     def read_values(self) -> Tuple[str, str]:
-        raw_secret = normalize_secret(self.secret_input.text())
+        raw_secret = self.secret_input.text().strip()
         service = normalize_service(self.service_input.text())
-        match = OTPAUTH_PATTERN.match(normalize_secret(self.secret_input.text()))
+        match = OTPAUTH_PATTERN.match(raw_secret)
         if match:
-            service = normalize_service(service or match.group(1))
-            raw_secret = match.group(2).upper()
-        return service, raw_secret
+            label = unquote(match.group(1)).strip()
+            if not service:
+                service = normalize_service(label.replace(":", "_"))
+            return service, match.group(2).upper()
+        return service, normalize_secret(raw_secret)
 
     def get_values(self) -> Tuple[str, str]:
         return self.read_values()

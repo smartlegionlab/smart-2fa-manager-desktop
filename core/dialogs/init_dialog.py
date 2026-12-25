@@ -75,6 +75,9 @@ class InitDialog(QDialog):
         if len(password) < 8:
             QMessageBox.warning(self, "Password", "Use at least 8 characters.")
             return
+        if "\n" in password or "\r" in password:
+            QMessageBox.warning(self, "Password", "The password cannot contain line breaks.")
+            return
         if password != self.confirm_input.text():
             QMessageBox.warning(self, "Password", "The passwords do not match.")
             return
