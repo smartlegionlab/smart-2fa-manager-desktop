@@ -6,9 +6,10 @@
 # ==============================================================
 from typing import Dict, Optional, Tuple
 
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QFont
 from PyQt5.QtWidgets import (
+    QApplication,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -20,6 +21,19 @@ from PyQt5.QtWidgets import (
 from .theme import ModernStyle, ThemeManager
 
 ColorTriple = Tuple[str, str, str]
+
+CLIPBOARD_CLEAR_MS = 30000
+
+
+def copy_sensitive(text: str, timeout_ms: int = CLIPBOARD_CLEAR_MS) -> None:
+    clipboard = QApplication.clipboard()
+    clipboard.setText(text)
+
+    def clear_if_unchanged() -> None:
+        if clipboard.text() == text:
+            clipboard.clear()
+
+    QTimer.singleShot(timeout_ms, clear_if_unchanged)
 
 
 def button_palette(variant: str, colors: Dict[str, str]) -> ColorTriple:

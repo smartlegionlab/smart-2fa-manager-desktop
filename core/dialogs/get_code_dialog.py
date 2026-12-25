@@ -6,7 +6,6 @@
 # ==============================================================
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
-    QApplication,
     QDialog,
     QGridLayout,
     QLabel,
@@ -16,7 +15,7 @@ from PyQt5.QtWidgets import (
 
 from core.managers.totp_manager import TOTP_PERIOD
 from core.ui.theme import ModernStyle, ThemeManager
-from core.ui.widgets import make_button
+from core.ui.widgets import copy_sensitive, make_button
 
 
 class GetCodeDialog(QDialog):
@@ -80,4 +79,4 @@ class GetCodeDialog(QDialog):
 
     def copy_code(self) -> None:
         if self._code:
-            QApplication.clipboard().setText(self._code)
+            copy_sensitive(self._code)
