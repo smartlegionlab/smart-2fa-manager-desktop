@@ -6,6 +6,7 @@
 # ==============================================================
 import os
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -32,6 +33,9 @@ GPG_CIPHER_ARGS = ("--symmetric", "--cipher-algo", "AES256")
 
 STORE_FILE_MODE = 0o600
 STORE_DIR_MODE = 0o700
+
+GPG_TIMEOUT_SECONDS = 30
+PROCESS_TIMEOUT_SECONDS = 10
 
 TOTP_PERIOD = 30
 
@@ -85,42 +89,81 @@ def _run_gpg(arguments: List[str], password: str,
             input=(password + "\n" + (payload or "")),
             capture_output=True,
             text=True,
+            timeout=GPG_TIMEOUT_SECONDS,
         )
     except FileNotFoundError as error:
         raise TOTPError("gpg is not installed") from error
+    except subprocess.TimeoutExpired as error:
+        raise TOTPError("gpg timed out") from error
+    except OSError as error:
+        raise TOTPError("gpg could not be started") from error
 
 
 def _encrypt(text: str, password: str, target: Path) -> None:
-    result = _run_gpg(
-        [*GPG_CIPHER_ARGS, "--output", str(target)],
-        password,
-        text,
+    target = Path(target)
+    target.parent.mkdir(parents=True, exist_ok=True, mode=STORE_DIR_MODE)
+    descriptor, temporary = tempfile.mkstemp(
+        dir=str(target.parent), prefix=".tmp-", suffix=".gpg"
     )
-    if result.returncode != 0:
-        target.unlink(missing_ok=True)
-        message = (result.stderr or "").strip().splitlines()
-        raise TOTPError(message[-1] if message else "encryption failed")
-    os.chmod(target, STORE_FILE_MODE)
+    os.close(descriptor)
+    try:
+        os.chmod(temporary, STORE_FILE_MODE)
+        result = _run_gpg(
+            [*GPG_CIPHER_ARGS, "--output", temporary],
+            password,
+            text,
+        )
+        if result.returncode != 0:
+            message = (result.stderr or "").strip().splitlines()
+            raise TOTPError(message[-1] if message else "encryption failed")
+        os.chmod(temporary, STORE_FILE_MODE)
+        os.replace(temporary, target)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
 
 
-def _decrypt(source: Path, password: str) -> str:
-    result = _run_gpg(["--decrypt", str(source)], password)
+def _decrypt(source: Path, password: str) -> Optional[str]:
+    try:
+        result = _run_gpg(["--decrypt", str(source)], password)
+    except TOTPError:
+        return None
     if result.returncode != 0:
-        return ""
+        return None
     return result.stdout
 
 
 class TOTPManager:
 
     def __init__(self) -> None:
-        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-        BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-        try:
-            os.chmod(CONFIG_DIR, STORE_DIR_MODE)
-            os.chmod(BACKUP_DIR, STORE_DIR_MODE)
-        except OSError:
-            pass
+        CONFIG_DIR.mkdir(parents=True, exist_ok=True, mode=STORE_DIR_MODE)
+        BACKUP_DIR.mkdir(parents=True, exist_ok=True, mode=STORE_DIR_MODE)
+        self._harden_permissions()
         self._password: Optional[str] = None
+
+    @staticmethod
+    def _harden_permissions() -> None:
+        for directory in (CONFIG_DIR, BACKUP_DIR):
+            try:
+                os.chmod(directory, STORE_DIR_MODE)
+            except OSError:
+                pass
+        files = [SECRETS_ENC]
+        if BACKUP_DIR.exists():
+            files.extend(BACKUP_DIR.glob("secrets.*.gpg"))
+        for path in files:
+            try:
+                os.chmod(path, STORE_FILE_MODE)
+            except OSError:
+                pass
+        for directory in (CONFIG_DIR, BACKUP_DIR):
+            if not directory.exists():
+                continue
+            for stale in directory.glob(".tmp-*.gpg"):
+                try:
+                    stale.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     def set_password(self, password: str) -> None:
         self._password = password
@@ -143,29 +186,21 @@ class TOTPManager:
         if not self._password:
             return None
         content = _decrypt(SECRETS_ENC, self._password)
-        if not content:
+        if content is None:
             return None
+        return self.parse_content(content)
 
-        secrets: Dict[str, str] = {}
-        for line in content.strip().splitlines():
-            if ":" not in line:
-                continue
-            service, secret = line.split(":", 1)
-            service = service.strip()
-            secret = secret.strip()
-            if service and secret:
-                secrets[service] = secret
-        return secrets
+    @staticmethod
+    def _serialize(secrets: Dict[str, str]) -> str:
+        content = "\n".join(f"{key}:{value}" for key, value in sorted(secrets.items()))
+        return content + "\n" if content else ""
 
     def save_secrets(self, secrets: Dict[str, str]) -> bool:
         if not self._password:
             return False
-        content = "\n".join(f"{key}:{value}" for key, value in sorted(secrets.items()))
-        if content:
-            content += "\n"
         try:
-            _encrypt(content, self._password, SECRETS_ENC)
-        except TOTPError:
+            _encrypt(self._serialize(secrets), self._password, SECRETS_ENC)
+        except (TOTPError, OSError):
             return False
         return True
 
@@ -175,11 +210,13 @@ class TOTPManager:
             return None
         try:
             result = subprocess.run(
-                [OATH_BINARY, "--totp", "-b", normalized],
+                [OATH_BINARY, "--totp", "-b", "-"],
+                input=f"{normalized}\n",
                 capture_output=True,
                 text=True,
+                timeout=PROCESS_TIMEOUT_SECONDS,
             )
-        except FileNotFoundError:
+        except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
             return None
         if result.returncode != 0:
             return None
@@ -206,7 +243,7 @@ class TOTPManager:
         backup_file = BACKUP_DIR / f"secrets.{timestamp}.gpg"
         try:
             _encrypt(content, self._password, backup_file)
-        except TOTPError:
+        except (TOTPError, OSError):
             return None
         return backup_file
 
@@ -232,15 +269,21 @@ class TOTPManager:
         return True
 
     def restore_from_backup(self, backup_file: Path, new_password: str) -> bool:
-        if not Path(backup_file).exists():
+        source = Path(backup_file)
+        if not source.exists():
             return False
-        content = _decrypt(Path(backup_file), new_password)
-        if not content.strip():
+        content = _decrypt(source, new_password)
+        if content is None or not content.strip():
             return False
-        if ":" not in content:
+        secrets = self.parse_content(content)
+        if not secrets:
+            return False
+        try:
+            _encrypt(self._serialize(secrets), new_password, SECRETS_ENC)
+        except (TOTPError, OSError):
             return False
         self._password = new_password
-        return self.save_secrets(self.parse_content(content))
+        return True
 
     @staticmethod
     def parse_content(content: str) -> Dict[str, str]:
@@ -254,11 +297,17 @@ class TOTPManager:
         return secrets
 
     def change_password(self, new_password: str) -> bool:
+        if not self._password:
+            return False
         secrets = self.load_secrets()
         if secrets is None:
             return False
+        try:
+            _encrypt(self._serialize(secrets), new_password, SECRETS_ENC)
+        except (TOTPError, OSError):
+            return False
         self._password = new_password
-        return self.save_secrets(secrets)
+        return True
 
     def backup_count(self) -> int:
         return len(self.list_backups())
