@@ -39,9 +39,16 @@ from core.dialogs.init_dialog import InitDialog
 from core.dialogs.qr_code_dialog import QRCodeDialog
 from core.dialogs.unlock_dialog import UnlockDialog
 from core.managers.totp_manager import TOTP_PERIOD, TOTPManager, dependency_state
+from core.managers.unlock_guard import MAX_FAILURES, UnlockGuard
 from core.ui.icons import app_icon
 from core.ui.theme import ModernStyle, ThemeManager
-from core.ui.widgets import PanelHeader, StatsBar, make_button, make_muted_label
+from core.ui.widgets import (
+    PanelHeader,
+    StatsBar,
+    copy_sensitive,
+    make_button,
+    make_muted_label,
+)
 
 COLUMN_SERVICE = 0
 COLUMN_CODE = 1
@@ -58,6 +65,7 @@ class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.totp_manager = TOTPManager()
+        self.unlock_guard = UnlockGuard()
         self.secrets: Dict[str, str] = {}
         self.codes: Dict[str, Optional[str]] = {}
         self.is_unlocked = False
@@ -277,8 +285,18 @@ class MainWindow(QMainWindow):
 
         if not self.totp_manager.check_storage_exists():
             self.show_init_dialog()
-        else:
-            self.show_unlock_dialog()
+            return
+        remaining = self.unlock_guard.remaining_cooldown()
+        if remaining > 0:
+            QMessageBox.warning(
+                self,
+                "Unlock blocked",
+                "Too many failed unlock attempts.\n"
+                f"Try again in {remaining} second(s).",
+            )
+            self.close()
+            return
+        self.show_unlock_dialog()
 
     def show_init_dialog(self) -> None:
         dialog = InitDialog(self)
@@ -290,23 +308,45 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Storage", "The storage could not be created.")
             self.close()
             return
+        self.unlock_guard.reset()
         self.show_unlock_dialog()
 
     def show_unlock_dialog(self) -> None:
         while True:
-            dialog = UnlockDialog(self, path_hint=str(self.totp_manager.storage_path()))
+            attempts_left = max(0, MAX_FAILURES - self.unlock_guard.failures())
+            dialog = UnlockDialog(
+                self,
+                path_hint=str(self.totp_manager.storage_path()),
+                attempts_left=attempts_left,
+            )
             if dialog.exec_() != QDialog.Accepted:
                 self.close()
                 return
-            self.totp_manager.set_password(dialog.get_password())
+            password = dialog.get_password()
+            dialog.clear_password()
+            self.totp_manager.set_password(password)
             secrets = self.totp_manager.load_secrets()
             if secrets is None:
+                failures = self.unlock_guard.record_failure()
+                if failures >= MAX_FAILURES:
+                    QMessageBox.critical(
+                        self,
+                        "Unlock",
+                        "Too many failed attempts. The application will close.\n"
+                        "Try again in 60 seconds.",
+                    )
+                    self.totp_manager.clear_password()
+                    self.secrets = {}
+                    self.close()
+                    return
                 QMessageBox.critical(
                     self,
                     "Unlock",
-                    "Wrong password or the storage cannot be decrypted.",
+                    "Wrong password or the storage cannot be decrypted.\n"
+                    f"Attempts left: {MAX_FAILURES - failures}.",
                 )
                 continue
+            self.unlock_guard.reset()
             self.secrets = secrets
             self._set_unlocked(True)
             self.build_table()
@@ -473,8 +513,8 @@ class MainWindow(QMainWindow):
         if not code:
             self.statusBar().showMessage(f"No code for {service}", 2000)
             return
-        QApplication.clipboard().setText(code)
-        self.statusBar().showMessage(f"Code for {service} copied", 2000)
+        copy_sensitive(code)
+        self.statusBar().showMessage(f"Code for {service} copied, clears in 30 s", 2000)
 
     def copy_selected_code(self) -> None:
         service = self.selected_service()
@@ -622,6 +662,7 @@ class MainWindow(QMainWindow):
         self.totp_manager.clear_password()
         self._set_unlocked(False)
         self._tick_timer.stop()
+        self.unlock_guard.reset()
         self.show_unlock_dialog()
 
     def open_desktop_entry_dialog(self) -> None:
