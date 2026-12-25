@@ -1,4 +1,4 @@
-# Smart 2FA Manager (Desktop) <sup>v1.3.1</sup>
+# Smart 2FA Manager (Desktop) <sup>v1.4.0</sup>
 
 **Offline, independent TOTP 2FA manager for Linux with graphical interface.**
 
@@ -19,7 +19,7 @@ Software provided "AS IS" without warranty. You assume all risks. See
 
 ## Interface
 
-![Main Interface](https://github.com/smartlegionlab/smart-2fa-manager-desktop/raw/master/data/images/logo.png?v=1.3.1)
+![Main Interface](https://github.com/smartlegionlab/smart-2fa-manager-desktop/raw/master/data/images/logo.png?v=1.4.0)
 
 ## Architecture
 
