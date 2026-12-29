@@ -65,23 +65,69 @@ Python does not need PyQt5.
 
 ### Installer
 
+Requirements: `python3` 3.9 or newer, `git` or `curl`, and a Linux desktop with
+`.desktop` support.
+
+#### One-command install
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/smartlegionlab/smart-2fa-manager-desktop/master/install.sh | bash
+```
+
+#### Install from a cloned repository
+
 ```bash
 git clone https://github.com/smartlegionlab/smart-2fa-manager-desktop.git
 cd smart-2fa-manager-desktop
 ./install.sh
 ```
 
+Both forms run the same steps. The cloned checkout installs from the local copy;
+the piped form downloads the script and clones the repository into a temporary
+directory that is removed after installation.
+
 The installer performs these steps:
 
 1. Checks `python3` (3.9 or newer) and the system programs listed above.
-2. Copies the application to `~/.local/share/smart-2fa-manager`.
+2. Copies the application, including `data/icons/icon.png`, to
+   `~/.local/share/smart-2fa-manager`.
 3. Creates a virtual environment in `~/.local/share/smart-2fa-manager/venv`
    and installs `requirements.txt` into it.
 4. Writes the launcher `~/.local/bin/smart-2fa-manager`.
-5. Generates `icon.png` and the menu entry
-   `~/.local/share/applications/smart-2fa-manager.desktop`.
+5. Writes the menu entry `~/.local/share/applications/smart-2fa-manager.desktop`
+   with `Icon` pointing to the shipped `data/icons/icon.png`. A generated PNG is
+   used when the shipped file is missing, and the system theme icon is used as a
+   last resort.
 6. Optionally creates a desktop shortcut when
    `SMART_2FA_CREATE_DESKTOP_SHORTCUT=1` is set before the run.
+
+#### Desktop shortcut (opt-in)
+
+By default no Desktop shortcut is created. To create one during a piped install,
+pass `SMART_2FA_CREATE_DESKTOP_SHORTCUT=1` to **bash**, which is on the right side
+of the pipeline:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/smartlegionlab/smart-2fa-manager-desktop/master/install.sh | SMART_2FA_CREATE_DESKTOP_SHORTCUT=1 bash
+```
+
+Or export the variable first and run the normal installer:
+
+```bash
+export SMART_2FA_CREATE_DESKTOP_SHORTCUT=1
+curl -fsSL https://raw.githubusercontent.com/smartlegionlab/smart-2fa-manager-desktop/master/install.sh | bash
+```
+
+For a local checkout:
+
+```bash
+SMART_2FA_CREATE_DESKTOP_SHORTCUT=1 ./install.sh
+```
+
+> **Note:** `SMART_2FA_CREATE_DESKTOP_SHORTCUT=1 curl ... | bash` does **not**
+> work. In a shell pipeline an environment variable prefix applies to the command
+> on the left side of the pipe, so it reaches `curl`, not `bash`. Pass it to
+> `bash` directly or export it beforehand.
 
 Start the application with `smart-2fa-manager` or from the application menu.
 
@@ -96,14 +142,26 @@ QT_QPA_PLATFORM=offscreen .venv/bin/python -m core.managers.install .   # option
 
 ### Uninstall
 
+From a cloned repository:
+
 ```bash
-./uninstall.sh                # removes the application, launcher and menu entry
+./uninstall.sh                # removes the application, launcher, menu entry and desktop shortcut
 ./uninstall.sh --purge-data   # additionally removes ~/.2fa
+```
+
+After a piped install the local script is not available, so use the published
+copy:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/smartlegionlab/smart-2fa-manager-desktop/master/uninstall.sh | bash
+
+curl -fsSL https://raw.githubusercontent.com/smartlegionlab/smart-2fa-manager-desktop/master/uninstall.sh | bash -s -- --purge-data --yes
 ```
 
 The secret store `~/.2fa` is shared with the bash, Python CLI and Android
 clients, so `--purge-data` requires the word `DELETE` typed in the terminal.
-Pass `--yes` to skip the confirmation in a scripted run.
+Pass `--yes` to skip the confirmation in a scripted run. The `--yes` flag is
+required in the piped form because a prompt cannot read from the pipeline.
 
 ## Usage
 
@@ -171,6 +229,15 @@ the application:
 
 - **Application menu**: `~/.local/share/applications/smart-2fa-manager.desktop`
 - **Desktop**: `<desktop directory>/smart-2fa-manager.desktop`
+- `Exec` runs the Python interpreter of the current process followed by the
+  entry point of the running copy, both in quotes. In a checkout this is
+  `.venv/bin/python /path/to/project/app.py`. The virtual environment
+  interpreter is written as is: its symbolic link is not resolved to the system
+  Python.
+- `Icon` points to `data/icons/icon.png` of the running copy. The installed
+  icon, a generated PNG and the system theme icon are fallbacks in that order.
+- Creating an entry overwrites an existing file with the same name, so stale or
+  broken shortcuts can be recreated directly from this dialog.
 - Every file created this way contains `X-Smart-2FA-Manager-Generated=true` and
   is removed by `uninstall.sh`.
 - After the menu entry is written, the application runs
