@@ -198,6 +198,7 @@ Version=1.0
 Name=$APP_NAME
 Comment=Offline TOTP manager with a local encrypted store
 Exec=$LAUNCHER
+Path=$INSTALL_DIR
 Icon=$ICON_PATH
 Terminal=false
 StartupNotify=true

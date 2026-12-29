@@ -144,6 +144,7 @@ def render_entry(exec_command: str, icon: str, hidden: bool = False) -> str:
         f"Name={APP_NAME}",
         f"Comment={APP_COMMENT}",
         f"Exec={exec_command}",
+        f"Path={project_root()}",
         f"Icon={icon}",
         "Terminal=false",
         "StartupNotify=true",
