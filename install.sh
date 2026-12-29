@@ -42,6 +42,17 @@ banner() {
     printf '\n'
 }
 
+desktop_dir() {
+    local value=""
+    if command -v xdg-user-dir >/dev/null 2>&1; then
+        value="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
+    fi
+    if [ -z "$value" ] || [ "$value" = "$HOME" ]; then
+        value="$HOME/Desktop"
+    fi
+    printf '%s\n' "$value"
+}
+
 check_python() {
     step "Checking Python"
     command -v python3 >/dev/null 2>&1 || abort "python3 is not installed"
@@ -118,6 +129,9 @@ install_files() {
     mkdir -p "$INSTALL_DIR"
     cp app.py "$INSTALL_DIR/"
     cp -r core "$INSTALL_DIR/"
+    if [ -d data ]; then
+        cp -r data "$INSTALL_DIR/"
+    fi
     for name in README.md LICENSE DISCLAIMER.md requirements.txt; do
         [ -f "$name" ] && cp "$name" "$INSTALL_DIR/"
     done
@@ -128,11 +142,13 @@ install_files() {
 install_integration() {
     step "Generating icon and menu entry"
     ( cd "$INSTALL_DIR" && QT_QPA_PLATFORM=offscreen "$VENV_DIR/bin/python" \
-        -m core.managers.install "$INSTALL_DIR" ) || warn "Desktop integration failed"
-    if [ -f "$ICON_FILE" ]; then
-        info "Icon: $ICON_FILE"
+        -m core.managers.install "$INSTALL_DIR" ) || warn "Desktop integration failed, the shipped icon is used"
+    if [ -f "$INSTALL_DIR/data/icons/icon.png" ]; then
+        info "Shipped icon: $INSTALL_DIR/data/icons/icon.png"
+    elif [ -f "$ICON_FILE" ]; then
+        info "Generated icon: $ICON_FILE"
     else
-        warn "Icon was not generated, the system theme icon will be used"
+        warn "Icon is missing, the system theme icon will be used"
     fi
 }
 
@@ -165,6 +181,14 @@ LAUNCHER_ENTRY
 
 install_menu_entry() {
     step "Registering application menu entry"
+    if [ -f "$INSTALL_DIR/data/icons/icon.png" ]; then
+        ICON_PATH="$INSTALL_DIR/data/icons/icon.png"
+    elif [ -f "$ICON_FILE" ]; then
+        ICON_PATH="$ICON_FILE"
+    else
+        ICON_PATH="applications-utilities"
+        warn "Icon not found, the theme icon $ICON_PATH is used"
+    fi
     mkdir -p "$APPS_DIR"
     cat > "$MENU_ENTRY" <<DESKTOP_ENTRY
 [Desktop Entry]
@@ -174,7 +198,7 @@ Version=1.0
 Name=$APP_NAME
 Comment=Offline TOTP manager with a local encrypted store
 Exec=$LAUNCHER
-Icon=$ICON_FILE
+Icon=$ICON_PATH
 Terminal=false
 StartupNotify=true
 Categories=Utility;Security;
@@ -187,13 +211,17 @@ DESKTOP_ENTRY
     info "Menu entry: $MENU_ENTRY"
 
     if [ "${SMART_2FA_CREATE_DESKTOP_SHORTCUT:-0}" = "1" ]; then
-        local desktop_dir
-        desktop_dir="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")"
-        if [ -d "$desktop_dir" ]; then
-            cp "$MENU_ENTRY" "$desktop_dir/$APP_ID.desktop"
-            chmod 755 "$desktop_dir/$APP_ID.desktop"
-            info "Desktop shortcut: $desktop_dir/$APP_ID.desktop"
+        local shortcut_dir
+        shortcut_dir="$(desktop_dir)"
+        mkdir -p "$shortcut_dir"
+        if cp "$MENU_ENTRY" "$shortcut_dir/$APP_ID.desktop"; then
+            chmod 755 "$shortcut_dir/$APP_ID.desktop"
+            info "Desktop shortcut: $shortcut_dir/$APP_ID.desktop"
+        else
+            warn "Desktop shortcut was not created in $shortcut_dir"
         fi
+    else
+        info "Desktop shortcut skipped. Set SMART_2FA_CREATE_DESKTOP_SHORTCUT=1 to enable."
     fi
 }
 
@@ -206,6 +234,7 @@ report() {
     printf '  Application:   %s\n' "$INSTALL_DIR"
     printf '  Virtual env:   %s\n' "$VENV_DIR"
     printf '  Launcher:      %s\n' "$LAUNCHER"
+    printf '  Icon:          %s\n' "$ICON_PATH"
     printf '  Menu entry:    %s\n' "$MENU_ENTRY"
     printf '  Secret store:  %s\n' "$STORE_DIR"
     printf '%s\n' ""
