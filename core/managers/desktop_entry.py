@@ -92,36 +92,47 @@ def write_generated_icon(target: Path) -> bool:
 
 
 def icon_path() -> str:
-    installed = installed_icon_path()
-    if installed.is_file():
-        return str(installed)
     source = source_icon_path()
     if source.is_file():
         return str(source)
+    installed = installed_icon_path()
+    if installed.is_file():
+        return str(installed)
     if write_generated_icon(installed):
         return str(installed)
     return FALLBACK_THEME_ICON
 
 
+def interpreter_path() -> str:
+    if getattr(sys, "frozen", False) and sys.executable:
+        return os.path.abspath(sys.executable)
+    if sys.prefix != sys.base_prefix:
+        venv_python = Path(sys.prefix) / "bin" / "python"
+        if venv_python.exists():
+            return str(venv_python)
+    if sys.executable:
+        return os.path.abspath(sys.executable)
+    return "python3"
+
+
 def quote_argument(value: str) -> str:
-    if any(character in value for character in " \t\"'"):
-        return '"' + value.replace('"', '\\"') + '"'
-    return value
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+    return '"' + escaped + '"'
 
 
 def launcher_command() -> str:
-    executable = Path(sys.executable).resolve()
+    python = interpreter_path()
     script = Path(sys.argv[0]).expanduser()
     try:
         script = script.resolve()
     except OSError:
         pass
     if script.name == "app.py" and script.is_file():
-        return f"{quote_argument(str(executable))} {quote_argument(str(script))}"
+        return f"{quote_argument(python)} {quote_argument(str(script))}"
     entry = entry_point()
     if entry.is_file():
-        return f"{quote_argument(str(executable))} {quote_argument(str(entry))}"
-    return f"{quote_argument(str(executable))} -m core"
+        return f"{quote_argument(python)} {quote_argument(str(entry))}"
+    return f"{quote_argument(python)} -m core"
 
 
 def render_entry(exec_command: str, icon: str, hidden: bool = False) -> str:

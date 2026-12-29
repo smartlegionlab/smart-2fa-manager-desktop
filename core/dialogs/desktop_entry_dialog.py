@@ -34,7 +34,8 @@ class DesktopEntryDialog(QDialog):
         info = QLabel(
             "Entries are written to the application menu and to the desktop. "
             "Every file created here contains a marked field and is removed by "
-            "the uninstaller."
+            "the uninstaller. Creating an entry overwrites an existing file "
+            "with the same name, so stale shortcuts can be recreated here."
         )
         info.setWordWrap(True)
         layout.addWidget(info)
@@ -55,11 +56,9 @@ class DesktopEntryDialog(QDialog):
         options = QGroupBox("Create")
         options_layout = QVBoxLayout(options)
         self.menu_checkbox = QCheckBox("Application menu entry")
-        self.menu_checkbox.setChecked(not desktop_entry.menu_entry_path().exists())
-        self.menu_checkbox.setEnabled(not desktop_entry.menu_entry_path().exists())
+        self.menu_checkbox.setChecked(True)
         self.desktop_checkbox = QCheckBox("Desktop shortcut")
         self.desktop_checkbox.setChecked(False)
-        self.desktop_checkbox.setEnabled(not desktop_entry.desktop_entry_path().exists())
         options_layout.addWidget(self.menu_checkbox)
         options_layout.addWidget(self.desktop_checkbox)
         layout.addWidget(options)
