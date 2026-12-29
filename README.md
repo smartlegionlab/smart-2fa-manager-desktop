@@ -95,9 +95,9 @@ The installer performs these steps:
    and installs `requirements.txt` into it.
 4. Writes the launcher `~/.local/bin/smart-2fa-manager`.
 5. Writes the menu entry `~/.local/share/applications/smart-2fa-manager.desktop`
-   with `Icon` pointing to the shipped `data/icons/icon.png`. A generated PNG is
-   used when the shipped file is missing, and the system theme icon is used as a
-   last resort.
+   with `Icon` pointing to the shipped `data/icons/icon.png` and `Path` set to
+   the installation directory. A generated PNG is used when the shipped file is
+   missing, and the system theme icon is used as a last resort.
 6. Optionally creates a desktop shortcut when
    `SMART_2FA_CREATE_DESKTOP_SHORTCUT=1` is set before the run.
 
@@ -236,6 +236,10 @@ the application:
   Python.
 - `Icon` points to `data/icons/icon.png` of the running copy. The installed
   icon, a generated PNG and the system theme icon are fallbacks in that order.
+- `Path` sets the working directory to the root of the running copy: the project
+  root for a checkout and `~/.local/share/smart-2fa-manager` for an installed
+  copy. The process no longer depends on the directory chosen by the desktop
+  environment.
 - Creating an entry overwrites an existing file with the same name, so stale or
   broken shortcuts can be recreated directly from this dialog.
 - Every file created this way contains `X-Smart-2FA-Manager-Generated=true` and
